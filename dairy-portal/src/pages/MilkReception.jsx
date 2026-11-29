@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { useForm, Controller } from "react-hook-form";
+import { useMemo, useState } from "react";
+import { useForm, Controller, useWatch } from "react-hook-form";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   Box,
@@ -7,6 +7,7 @@ import {
   Typography,
   TextField,
   Button,
+  ButtonBase,
   Grid,
   Table,
   TableBody,
@@ -14,25 +15,42 @@ import {
   TableContainer,
   TableHead,
   TableRow,
-  IconButton,
-  Tooltip,
   CircularProgress,
   Snackbar,
   Alert,
-  MenuItem,
-  Select,
-  FormControl,
+  InputAdornment,
+  LinearProgress,
 } from "@mui/material";
 
-import VisibilityOutlinedIcon from "@mui/icons-material/VisibilityOutlined";
-import DeleteOutlineOutlinedIcon from "@mui/icons-material/DeleteOutlineOutlined";
+import AddRoundedIcon from "@mui/icons-material/AddRounded";
+import CheckRoundedIcon from "@mui/icons-material/CheckRounded";
+import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
+import LightModeOutlinedIcon from "@mui/icons-material/LightModeOutlined";
+import DarkModeOutlinedIcon from "@mui/icons-material/DarkModeOutlined";
+import LocalDrinkOutlinedIcon from "@mui/icons-material/LocalDrinkOutlined";
 
 import ContractNotice from "../components/common/ContractNotice";
-import RecordDetailsDialog from "../components/common/RecordDetailsDialog";
 import DeleteConfirmDialog from "../components/common/DeleteConfirmDialog";
 import LockedField from "../components/common/LockedField";
 import FormDatePicker from "../components/common/FormDatePicker";
 import FormTimePicker from "../components/common/FormTimePicker";
+import { BRAND, headCellSx, bodyCellSx } from "../components/common/uiTokens";
+import {
+  IconBadge,
+  MilkTypeDot,
+  ShiftPill,
+  StatTile,
+  InfoGrid,
+  FieldLabel,
+  DetailDialogShell,
+  RowActions,
+  SearchBox,
+  DateFilter,
+  FilterSelect,
+  FilterToolbar,
+  TableHeader,
+  LoadMore,
+} from "../components/common/DetailDialogParts";
 
 import {
   getReceptions,
@@ -43,15 +61,47 @@ import {
 import { getBatchById } from "../services/batchApi";
 import useAuth from "../context/useAuth";
 import { canDeleteOperationalRecords } from "../auth/roleAccess";
-import {
-  getLocalDate,
-  getLocalTime,
-  formatDisplayDate,
-} from "../utils/dateTime";
+import { getLocalDate, getLocalTime, formatDisplayDate, matchesDateFilter } from "../utils/dateTime";
 import { getErrorMessage } from "../utils/errorMessage";
 
 const MILK_TYPES = ["Cow", "Buffalo", "Goat", "Sahiwal"];
-const SHIFTS = ["Morning", "Evening"];
+const SHIFTS = [
+  { value: "Morning", icon: <LightModeOutlinedIcon sx={{ fontSize: 16 }} /> },
+  { value: "Evening", icon: <DarkModeOutlinedIcon sx={{ fontSize: 16 }} /> },
+];
+const PAGE_SIZE = 10;
+
+const labelSx = { fontSize: "12px", fontWeight: 600, color: "#374151", mb: 0.5 };
+
+const optionSx = (selected) => ({
+  flex: 1,
+  height: 40,
+  gap: 0.75,
+  px: 1,
+  borderRadius: "8px",
+  border: selected ? `2px solid ${BRAND.main}` : "1px solid #D7DCE0",
+  bgcolor: selected ? BRAND.soft : "#FFFFFF",
+  color: BRAND.ink,
+  fontSize: "13px",
+  fontWeight: 600,
+  transition: "all .15s ease",
+  "&:hover": { borderColor: selected ? BRAND.main : "#94A3B8" },
+});
+
+const getRowId = (row) => row.id || row.batchId;
+
+// Preview of the next sequential ID for the chosen date (MR-YYYYMMDD-NNN).
+// The backend assigns the real ID on save.
+const previewNextBatchId = (receptions, date) => {
+  if (!date) return "";
+  const prefix = `MR-${date.replaceAll("-", "")}-`;
+  const maxSeq = receptions.reduce((max, r) => {
+    if (!r.batchId?.startsWith(prefix)) return max;
+    const seq = Number(r.batchId.slice(prefix.length));
+    return Number.isFinite(seq) ? Math.max(max, seq) : max;
+  }, 0);
+  return `${prefix}${String(maxSeq + 1).padStart(3, "0")}`;
+};
 
 export default function MilkReception() {
   const queryClient = useQueryClient();
@@ -59,8 +109,12 @@ export default function MilkReception() {
   const canDeleteBatches = canDeleteOperationalRecords(user?.role);
 
   const [selectedRecord, setSelectedRecord] = useState(null);
-  const [deleteTargetId, setDeleteTargetId] = useState(null);
+  const [deleteTarget, setDeleteTarget] = useState(null);
   const [snackbar, setSnackbar] = useState({ open: false, message: "", severity: "success" });
+  const [typeFilter, setTypeFilter] = useState("");
+  const [dateFilter, setDateFilter] = useState("");
+  const [search, setSearch] = useState("");
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
 
   const {
     data: receptionQueryData,
@@ -79,7 +133,7 @@ export default function MilkReception() {
     enabled: Boolean(selectedBatchId),
   });
 
-  const receptions = receptionQueryData?.data || [];
+  const receptions = useMemo(() => receptionQueryData?.data || [], [receptionQueryData]);
   const backendPersisted = receptionQueryData?.backendPersisted ?? false;
   const contractNotice = receptionQueryData?.contractNotice;
 
@@ -100,6 +154,37 @@ export default function MilkReception() {
       remarks: "",
     },
   });
+
+  const watchedDate = useWatch({ control, name: "date" });
+  const nextBatchId = previewNextBatchId(receptions, watchedDate);
+
+  const filteredReceptions = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    return receptions.filter(
+      (r) =>
+        (!typeFilter || r.milkType === typeFilter) &&
+        matchesDateFilter(r.date, dateFilter) &&
+        (!term || String(r.batchId || "").toLowerCase().includes(term))
+    );
+  }, [receptions, typeFilter, dateFilter, search]);
+
+  const visibleReceptions = filteredReceptions.slice(0, visibleCount);
+  const totalLitres = filteredReceptions.reduce((sum, r) => sum + (Number(r.quantity) || 0), 0);
+
+  const resetPaging = () => setVisibleCount(PAGE_SIZE);
+
+  // Milk types present in the data, so new types show up without code changes.
+  const milkTypeOptions = useMemo(
+    () => [...new Set(receptions.map((r) => r.milkType).filter(Boolean))].sort(),
+    [receptions]
+  );
+  const activeFilterCount = [typeFilter, dateFilter, search.trim()].filter(Boolean).length;
+  const clearFilters = () => {
+    setTypeFilter("");
+    setDateFilter("");
+    setSearch("");
+    resetPaging();
+  };
 
   const createMutation = useMutation({
     mutationFn: createReception,
@@ -135,7 +220,7 @@ export default function MilkReception() {
     mutationFn: deleteReception,
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["receptions"] });
-      setDeleteTargetId(null);
+      setDeleteTarget(null);
       setSnackbar({
         open: true,
         message: "Reception record deleted successfully.",
@@ -145,8 +230,7 @@ export default function MilkReception() {
     onError: (err) => {
       setSnackbar({
         open: true,
-        message:
-          getErrorMessage(err, "Failed to delete reception record"),
+        message: getErrorMessage(err, "Failed to delete reception record"),
         severity: "error",
       });
     },
@@ -156,11 +240,18 @@ export default function MilkReception() {
     createMutation.mutate(formData);
   };
 
+  const detailRecord = selectedBatchQuery.data
+    ? normalizeMilkBatch(selectedBatchQuery.data)
+    : selectedRecord;
+
   return (
     <Box sx={{ width: "100%", maxWidth: 1160, mx: "auto", p: { xs: 1, md: 2 } }}>
       {/* Page Header */}
       <Box sx={{ mb: 3 }}>
-        <Typography variant="h5" sx={{ fontWeight: 700, color: "#111827", mb: 0.5 }}>
+        <Typography
+          variant="h5"
+          sx={{ fontWeight: 700, color: BRAND.ink, mb: 0.5, fontSize: "26px", letterSpacing: "-0.02em" }}
+        >
           Milk Reception
         </Typography>
         <Typography sx={{ fontSize: "13px", color: "#6B7280" }}>
@@ -168,7 +259,6 @@ export default function MilkReception() {
         </Typography>
       </Box>
 
-      {/* Contract / Endpoint Transparency Notice */}
       <ContractNotice notice={contractNotice} backendPersisted={backendPersisted} />
       {receptionQueryFailed && (
         <Alert severity="error" sx={{ mb: 2 }}>
@@ -177,27 +267,18 @@ export default function MilkReception() {
       )}
       {selectedBatchQuery.isError && (
         <Alert severity="error" sx={{ mb: 2 }}>
-          {getErrorMessage(
-            selectedBatchQuery.error,
-            "Could not load the selected milk batch."
-          )}
+          {getErrorMessage(selectedBatchQuery.error, "Could not load the selected milk batch.")}
         </Alert>
       )}
 
       {/* Form Card: New Milk Reception */}
-      <Paper
-        elevation={0}
-        sx={{
-          p: 3,
-          mb: 3,
-          bgcolor: "#FFFFFF",
-          border: "1px solid #E5E7EB",
-          borderRadius: "8px",
-        }}
-      >
-        <Typography sx={{ fontSize: "15px", fontWeight: 700, color: "#111827", mb: 2.5 }}>
-          New Milk Reception
-        </Typography>
+      <Paper elevation={0} sx={{ p: 3, mb: 3, borderRadius: "12px" }}>
+        <Box sx={{ display: "flex", alignItems: "center", gap: 1.5, mb: 2.5 }}>
+          <IconBadge icon={<AddRoundedIcon />} size={34} />
+          <Typography sx={{ fontSize: "17px", fontWeight: 700, color: BRAND.ink }}>
+            New Milk Reception
+          </Typography>
+        </Box>
 
         <form onSubmit={handleSubmit(onSubmit)}>
           <Grid container spacing={2.5}>
@@ -208,44 +289,73 @@ export default function MilkReception() {
                 value=""
                 bottomNote="Auto-generated when the reception is saved"
               />
+              {nextBatchId && (
+                <Box
+                  sx={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 1,
+                    mt: 0.75,
+                    px: 1.25,
+                    py: 0.25,
+                    borderRadius: "999px",
+                    bgcolor: BRAND.soft,
+                  }}
+                >
+                  <Typography sx={{ fontSize: "10px", fontWeight: 700, color: BRAND.muted }}>
+                    NEXT ID
+                  </Typography>
+                  <Typography
+                    sx={{ fontSize: "12px", fontWeight: 700, color: BRAND.main, letterSpacing: "0.04em" }}
+                  >
+                    {nextBatchId}
+                  </Typography>
+                </Box>
+              )}
             </Grid>
 
             <Grid size={{ xs: 12, md: 6 }}>
-              <Typography sx={{ fontSize: "12px", fontWeight: 600, color: "#374151", mb: 0.5 }}>
-                Milk Type
-              </Typography>
+              <Typography sx={labelSx}>Milk Type</Typography>
               <Controller
                 name="milkType"
                 control={control}
                 rules={{ required: "Milk type is required" }}
                 render={({ field }) => (
-                  <FormControl fullWidth size="small" error={Boolean(errors.milkType)}>
-                    <Select
-                      {...field}
-                      sx={{ borderRadius: "6px", fontSize: "13px" }}
-                    >
-                      {MILK_TYPES.map((milkType) => (
-                        <MenuItem key={milkType} value={milkType} sx={{ fontSize: "13px" }}>
-                          {milkType}
-                        </MenuItem>
-                      ))}
-                    </Select>
-                  </FormControl>
+                  <Box sx={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: 1 }}>
+                    {MILK_TYPES.map((type) => (
+                      <ButtonBase
+                        key={type}
+                        onClick={() => field.onChange(type)}
+                        aria-pressed={field.value === type}
+                        sx={optionSx(field.value === type)}
+                      >
+                        <MilkTypeDot type={type} />
+                        {type}
+                      </ButtonBase>
+                    ))}
+                  </Box>
                 )}
               />
             </Grid>
 
-            {/* Row 2: Quantity (Litres) */}
+            {/* Row 2: Quantity */}
             <Grid size={{ xs: 12 }}>
-              <Typography sx={{ fontSize: "12px", fontWeight: 600, color: "#374151", mb: 0.5 }}>
-                Quantity (Litres)
-              </Typography>
+              <Typography sx={labelSx}>Quantity (Litres)</Typography>
               <TextField
                 fullWidth
                 size="small"
-                placeholder="e.g. 1,250"
+                placeholder="e.g. 1250"
                 type="number"
-                slotProps={{ htmlInput: { step: "any" } }}
+                slotProps={{
+                  htmlInput: { step: "any" },
+                  input: {
+                    endAdornment: (
+                      <InputAdornment position="end">
+                        <Typography sx={{ fontSize: "13px", fontWeight: 600, color: BRAND.muted }}>L</Typography>
+                      </InputAdornment>
+                    ),
+                  },
+                }}
                 {...register("quantity", {
                   required: "Quantity is required",
                   min: { value: 1, message: "Quantity must be greater than 0" },
@@ -253,19 +363,13 @@ export default function MilkReception() {
                 })}
                 error={Boolean(errors.quantity)}
                 helperText={errors.quantity?.message}
-                sx={{
-                  "& .MuiOutlinedInput-root": {
-                    borderRadius: "6px",
-                  },
-                }}
+                sx={{ "& input": { fontSize: "13px" } }}
               />
             </Grid>
 
             {/* Row 3: Date & Shift */}
             <Grid size={{ xs: 12, md: 6 }}>
-              <Typography sx={{ fontSize: "12px", fontWeight: 600, color: "#374151", mb: 0.5 }}>
-                Date
-              </Typography>
+              <Typography sx={labelSx}>Date</Typography>
               <FormDatePicker
                 control={control}
                 name="date"
@@ -274,34 +378,31 @@ export default function MilkReception() {
             </Grid>
 
             <Grid size={{ xs: 12, md: 6 }}>
-              <Typography sx={{ fontSize: "12px", fontWeight: 600, color: "#374151", mb: 0.5 }}>
-                Shift
-              </Typography>
+              <Typography sx={labelSx}>Shift</Typography>
               <Controller
                 name="shift"
                 control={control}
                 render={({ field }) => (
-                  <FormControl fullWidth size="small">
-                    <Select
-                      {...field}
-                      sx={{ borderRadius: "6px", fontSize: "13px" }}
-                    >
-                      {SHIFTS.map((shift) => (
-                        <MenuItem key={shift} value={shift} sx={{ fontSize: "13px" }}>
-                          {shift}
-                        </MenuItem>
-                      ))}
-                    </Select>
-                  </FormControl>
+                  <Box sx={{ display: "flex", gap: 1 }}>
+                    {SHIFTS.map((shift) => (
+                      <ButtonBase
+                        key={shift.value}
+                        onClick={() => field.onChange(shift.value)}
+                        aria-pressed={field.value === shift.value}
+                        sx={optionSx(field.value === shift.value)}
+                      >
+                        {shift.icon}
+                        {shift.value}
+                      </ButtonBase>
+                    ))}
+                  </Box>
                 )}
               />
             </Grid>
 
             {/* Row 4: Time & Batch info */}
             <Grid size={{ xs: 12, md: 6 }}>
-              <Typography sx={{ fontSize: "12px", fontWeight: 600, color: "#374151", mb: 0.5 }}>
-                Time
-              </Typography>
+              <Typography sx={labelSx}>Time</Typography>
               <FormTimePicker
                 control={control}
                 name="time"
@@ -309,150 +410,136 @@ export default function MilkReception() {
               />
             </Grid>
 
-            <Grid size={{ xs: 12, md: 6 }} sx={{ display: "flex", alignItems: "center" }}>
-              <Typography sx={{ fontSize: "12px", color: "#6B7280", mt: { md: 2.5 } }}>
-                Batch ID will be assigned when the reception is saved.
-              </Typography>
+            <Grid size={{ xs: 12, md: 6 }} sx={{ display: "flex", alignItems: "flex-end" }}>
+              <Box
+                sx={{
+                  width: "100%",
+                  minHeight: 40,
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 1,
+                  px: 1.5,
+                  borderRadius: "8px",
+                  bgcolor: BRAND.soft,
+                  color: "#1E3A8A",
+                }}
+              >
+                <InfoOutlinedIcon sx={{ fontSize: 18, color: BRAND.main }} />
+                <Typography sx={{ fontSize: "12px" }}>
+                  Batch ID will be assigned when the reception is saved.
+                </Typography>
+              </Box>
             </Grid>
           </Grid>
 
           {/* Form Actions */}
-          <Box sx={{ display: "flex", justifyContent: "flex-end", mt: 3, pt: 2, borderTop: "1px solid #F3F4F6" }}>
+          <Box
+            sx={{ display: "flex", justifyContent: "flex-end", mt: 3, pt: 2.5, borderTop: "1px solid #EEF0F2" }}
+          >
             <Button
               type="submit"
               variant="contained"
               disabled={createMutation.isPending}
-              sx={{
-                bgcolor: "#2D5A43",
-                "&:hover": { bgcolor: "#244835" },
-                color: "#FFFFFF",
-                textTransform: "none",
-                fontWeight: 600,
-                fontSize: "13px",
-                px: 3,
-                py: 1,
-                borderRadius: "6px",
-                boxShadow: "none",
-              }}
+              startIcon={
+                createMutation.isPending ? (
+                  <CircularProgress size={18} color="inherit" />
+                ) : (
+                  <CheckRoundedIcon />
+                )
+              }
+              sx={{ fontSize: "13px", px: 3, py: 1, borderRadius: "8px" }}
             >
-              {createMutation.isPending ? (
-                <CircularProgress size={20} color="inherit" />
-              ) : (
-                "Save Reception"
-              )}
+              Save Reception
             </Button>
           </Box>
         </form>
       </Paper>
 
       {/* Table Card: Recent Milk Reception */}
-      <Paper
-        elevation={0}
-        sx={{
-          bgcolor: "#FFFFFF",
-          border: "1px solid #E5E7EB",
-          borderRadius: "8px",
-          overflow: "hidden",
-        }}
-      >
-        <Box
-          sx={{
-            px: 3,
-            py: 2,
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            borderBottom: "1px solid #F3F4F6",
-          }}
-        >
-          <Typography sx={{ fontSize: "14px", fontWeight: 700, color: "#111827" }}>
-            Recent Milk Reception
-          </Typography>
-          <Typography sx={{ fontSize: "12px", color: "#6B7280" }}>
-            Latest {receptions.length} receptions
-          </Typography>
-        </Box>
+      <Paper elevation={0} sx={{ borderRadius: "12px", overflow: "hidden" }}>
+        <TableHeader
+          title="Recent Milk Reception"
+          subtitle={`Latest receptions · showing ${visibleReceptions.length} of ${filteredReceptions.length} · ${totalLitres.toLocaleString()} L`}
+        />
+        <FilterToolbar activeCount={activeFilterCount} onClear={clearFilters}>
+          <SearchBox
+            value={search}
+            onChange={(value) => {
+              setSearch(value);
+              resetPaging();
+            }}
+          />
+          <FilterSelect
+            label="Milk type"
+            allLabel="All types"
+            options={milkTypeOptions}
+            value={typeFilter}
+            renderIcon={(type) => <MilkTypeDot type={type} />}
+            onChange={(value) => {
+              setTypeFilter(value);
+              resetPaging();
+            }}
+          />
+          <DateFilter
+            value={dateFilter}
+            onChange={(value) => {
+              setDateFilter(value);
+              resetPaging();
+            }}
+          />
+        </FilterToolbar>
 
         <TableContainer>
           <Table size="small">
             <TableHead>
-              <TableRow sx={{ bgcolor: "#FAFAFA" }}>
-                <TableCell sx={{ fontSize: "12px", fontWeight: 600, color: "#6B7280", py: 1.5 }}>
-                  Date
-                </TableCell>
-                <TableCell sx={{ fontSize: "12px", fontWeight: 600, color: "#6B7280" }}>
-                  Batch ID
-                </TableCell>
-                <TableCell sx={{ fontSize: "12px", fontWeight: 600, color: "#6B7280" }}>
-                  Milk Type
-                </TableCell>
-                <TableCell sx={{ fontSize: "12px", fontWeight: 600, color: "#6B7280" }}>
-                  Quantity
-                </TableCell>
-                <TableCell sx={{ fontSize: "12px", fontWeight: 600, color: "#6B7280" }}>
-                  Shift
-                </TableCell>
-                <TableCell align="right" sx={{ fontSize: "12px", fontWeight: 600, color: "#6B7280" }}>
-                  Actions
-                </TableCell>
+              <TableRow>
+                <TableCell sx={{ ...headCellSx, pl: 3 }}>Date</TableCell>
+                <TableCell sx={headCellSx}>Batch ID</TableCell>
+                <TableCell sx={headCellSx}>Milk Type</TableCell>
+                <TableCell align="right" sx={headCellSx}>Quantity</TableCell>
+                <TableCell sx={headCellSx}>Shift</TableCell>
+                <TableCell align="right" sx={{ ...headCellSx, pr: 3 }}>Actions</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
               {isLoading ? (
                 <TableRow>
-                  <TableCell colSpan={6} align="center" sx={{ py: 3 }}>
+                  <TableCell colSpan={6} align="center" sx={{ py: 4 }}>
                     <CircularProgress size={24} />
                   </TableCell>
                 </TableRow>
-              ) : receptions.length === 0 ? (
+              ) : visibleReceptions.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={6} align="center" sx={{ py: 4, color: "#9CA3AF" }}>
-                    No milk receptions recorded yet.
+                  <TableCell colSpan={6} align="center" sx={{ py: 5, color: BRAND.muted }}>
+                    {receptions.length === 0
+                      ? "No milk receptions recorded yet."
+                      : "No receptions match your filters."}
                   </TableCell>
                 </TableRow>
               ) : (
-                receptions.map((row) => (
-                  <TableRow
-                    key={row.id || row.batchId}
-                    hover
-                    sx={{ "&:last-child td, &:last-child th": { border: 0 } }}
-                  >
-                    <TableCell sx={{ fontSize: "13px", color: "#1F2937" }}>
-                      {formatDisplayDate(row.date)}
-                    </TableCell>
-                    <TableCell sx={{ fontSize: "13px", fontWeight: 500, color: "#1F2937" }}>
+                visibleReceptions.map((row) => (
+                  <TableRow key={getRowId(row)} hover>
+                    <TableCell sx={{ ...bodyCellSx, pl: 3 }}>{formatDisplayDate(row.date)}</TableCell>
+                    <TableCell sx={{ ...bodyCellSx, fontWeight: 700, letterSpacing: "0.03em" }}>
                       {row.batchId}
                     </TableCell>
-                    <TableCell sx={{ fontSize: "13px", color: "#4B5563" }}>
-                      {row.milkType}
+                    <TableCell sx={bodyCellSx}>
+                      <Box sx={{ display: "inline-flex", alignItems: "center", gap: 1 }}>
+                        <MilkTypeDot type={row.milkType} />
+                        {row.milkType}
+                      </Box>
                     </TableCell>
-                    <TableCell sx={{ fontSize: "13px", fontWeight: 600, color: "#1F2937" }}>
+                    <TableCell align="right" sx={{ ...bodyCellSx, fontWeight: 700 }}>
                       {row.quantity?.toLocaleString()} L
                     </TableCell>
-                    <TableCell sx={{ fontSize: "13px", color: "#4B5563" }}>
-                      {row.shift}
+                    <TableCell sx={bodyCellSx}>
+                      <ShiftPill shift={row.shift} />
                     </TableCell>
-                    <TableCell align="right">
-                      <Tooltip title="View Details">
-                        <IconButton
-                          size="small"
-                          onClick={() => setSelectedRecord(row)}
-                          sx={{ color: "#6B7280", "&:hover": { color: "#2D5A43" } }}
-                        >
-                          <VisibilityOutlinedIcon fontSize="small" />
-                        </IconButton>
-                      </Tooltip>
-                      {canDeleteBatches && (
-                        <Tooltip title="Delete">
-                          <IconButton
-                            size="small"
-                            onClick={() => setDeleteTargetId(row.id || row.batchId)}
-                            sx={{ color: "#9CA3AF", "&:hover": { color: "#DC2626" } }}
-                          >
-                            <DeleteOutlineOutlinedIcon fontSize="small" />
-                          </IconButton>
-                        </Tooltip>
-                      )}
+                    <TableCell align="right" sx={{ ...bodyCellSx, pr: 3 }}>
+                      <RowActions
+                        onView={() => setSelectedRecord(row)}
+                        onDelete={canDeleteBatches ? () => setDeleteTarget(row) : undefined}
+                      />
                     </TableCell>
                   </TableRow>
                 ))
@@ -461,36 +548,51 @@ export default function MilkReception() {
           </Table>
         </TableContainer>
 
-        <Box sx={{ px: 3, py: 1.5, borderTop: "1px solid #F3F4F6" }}>
-          {/* <Typography sx={{ fontSize: "11px", color: "#9CA3AF" }}>
-            Quantity in litres · All amounts in INR · Total cost = quantity × price per litre.
-          </Typography> */}
-        </Box>
+        <LoadMore
+          remaining={filteredReceptions.length - visibleReceptions.length}
+          onClick={() => setVisibleCount((c) => c + PAGE_SIZE)}
+          label="Load more receptions"
+        />
       </Paper>
 
       {/* Details Modal */}
-      <RecordDetailsDialog
-        open={Boolean(selectedRecord)}
-        onClose={() => setSelectedRecord(null)}
-        title="Milk Reception Batch Details"
-        data={
-          selectedBatchQuery.data
-            ? normalizeMilkBatch(selectedBatchQuery.data)
-            : selectedRecord
-        }
-      />
+      {detailRecord && (
+        <ReceptionDetailsDialog
+          open={Boolean(selectedRecord)}
+          onClose={() => setSelectedRecord(null)}
+          record={detailRecord}
+        />
+      )}
 
       {/* Delete Confirmation */}
       {canDeleteBatches && (
         <DeleteConfirmDialog
-          open={Boolean(deleteTargetId)}
-          onClose={() => setDeleteTargetId(null)}
-          onConfirm={() => deleteMutation.mutate(deleteTargetId)}
+          open={Boolean(deleteTarget)}
+          onClose={() => setDeleteTarget(null)}
+          onConfirm={() => deleteMutation.mutate(getRowId(deleteTarget))}
           loading={deleteMutation.isPending}
+          details={
+            deleteTarget && [
+              { label: "Batch ID", value: deleteTarget.batchId },
+              { label: "Date", value: formatDisplayDate(deleteTarget.date) },
+              {
+                label: "Milk type",
+                value: (
+                  <>
+                    <MilkTypeDot type={deleteTarget.milkType} />
+                    {deleteTarget.milkType}
+                  </>
+                ),
+              },
+              {
+                label: "Quantity · Shift",
+                value: `${deleteTarget.quantity?.toLocaleString()} L · ${deleteTarget.shift}`,
+              },
+            ]
+          }
         />
       )}
 
-      {/* Feedback Snackbar */}
       <Snackbar
         open={snackbar.open}
         autoHideDuration={4000}
@@ -501,11 +603,71 @@ export default function MilkReception() {
           severity={snackbar.severity}
           variant="filled"
           onClose={() => setSnackbar({ ...snackbar, open: false })}
-          sx={{ borderRadius: "6px" }}
+          sx={{ borderRadius: "8px" }}
         >
           {snackbar.message}
         </Alert>
       </Snackbar>
     </Box>
+  );
+}
+
+function ReceptionDetailsDialog({ open, onClose, record }) {
+  const quantity = Number(record.quantity) || 0;
+  // Falls back to the full quantity when the API does not report what is left.
+  const left = Number(record.milkLeft ?? record.remainingQuantity ?? quantity) || 0;
+  const pct = quantity > 0 ? Math.min(100, Math.round((left / quantity) * 100)) : 0;
+
+  return (
+    <DetailDialogShell
+      open={open}
+      onClose={onClose}
+      title="Milk Reception Batch Details"
+      icon={<LocalDrinkOutlinedIcon />}
+    >
+      <Box sx={{ display: "flex", gap: 1.5 }}>
+        <StatTile
+          label="Milk Type"
+          value={
+            <>
+              <MilkTypeDot type={record.milkType} size={10} />
+              {record.milkType || "-"}
+            </>
+          }
+        />
+        <StatTile label="Quantity" value={`${quantity.toLocaleString()} L`} />
+      </Box>
+
+      <Box sx={{ p: 1.75, border: "1px solid #BFDBFE", borderRadius: "10px" }}>
+        <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", mb: 1 }}>
+          <FieldLabel>Milk Left</FieldLabel>
+          <Typography sx={{ fontSize: "17px", fontWeight: 700, color: BRAND.main }}>
+            {left.toLocaleString()} L
+          </Typography>
+        </Box>
+        <LinearProgress
+          variant="determinate"
+          value={pct}
+          sx={{
+            height: 8,
+            borderRadius: 4,
+            bgcolor: "#E2E8F0",
+            "& .MuiLinearProgress-bar": { bgcolor: BRAND.main, borderRadius: 5 },
+          }}
+        />
+        <Typography sx={{ fontSize: "12px", color: "#475569", mt: 0.75 }}>
+          {pct}% of this batch is still available
+        </Typography>
+      </Box>
+
+      <InfoGrid
+        items={[
+          { label: "Batch ID", value: record.batchId || "-" },
+          { label: "Date", value: formatDisplayDate(record.date) },
+          { label: "Shift", value: <ShiftPill shift={record.shift} /> },
+          { label: "Time", value: record.time || "-" },
+        ]}
+      />
+    </DetailDialogShell>
   );
 }

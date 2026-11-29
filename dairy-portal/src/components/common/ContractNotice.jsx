@@ -17,7 +17,7 @@ export default function ContractNotice({ notice, backendPersisted }) {
           bgcolor: "#F0FDF4",
           color: "#166534",
           border: "1px solid #BBF7D0",
-          borderRadius: "6px",
+          borderRadius: "8px",
           "& .MuiAlert-icon": {
             color: "#16A34A",
             mr: 1,

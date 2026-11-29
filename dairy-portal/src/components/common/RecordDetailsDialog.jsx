@@ -195,7 +195,7 @@ export default function RecordDetailsDialog({ open, onClose, title = "Record Det
                   <Box>
                     <Typography
                       sx={{
-                        fontSize: "11px",
+                        fontSize: "12px",
                         fontWeight: 600,
                         color: "#6B7280",
                         textTransform: "uppercase",
@@ -228,11 +228,11 @@ export default function RecordDetailsDialog({ open, onClose, title = "Record Det
           onClick={onClose}
           variant="contained"
           sx={{
-            bgcolor: "#2D5A43",
-            "&:hover": { bgcolor: "#244835" },
+            bgcolor: "#2563EB",
+            "&:hover": { bgcolor: "#1D4ED8" },
             textTransform: "none",
             fontSize: "13px",
-            borderRadius: "6px",
+            borderRadius: "8px",
           }}
         >
           Close

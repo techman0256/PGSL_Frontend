@@ -1,10 +1,12 @@
 import api from "../api/axios";
 import endpoints from "../api/endpoints";
+import { normalizeMilkType } from "../utils/milkType";
 
 const normalizeProcessingBatch = (batch) => ({
   ...batch,
   id: batch._id || batch.id,
   processingId: batch.processingId,
+  milkType: normalizeMilkType(batch.milkType),
   inputBatchId: batch.inputBatchId || batch.inputMilkBatch,
   product: batch.product || batch.productType,
   unit: batch.unit || batch.outputUnit,

@@ -48,3 +48,22 @@ export const formatDisplayDateTime = (value) => {
 
   return `${formatDisplayDate(date)}, ${formatDisplayTime(time)}`;
 };
+
+// Calendar day of `value` as "YYYY-MM-DD".
+// ISO strings ("2026-10-07", "2026-10-07T...") keep their date part, matching formatDisplayDate.
+// Anything else (e.g. an already formatted "07 Oct 2026") is parsed and read in local time.
+export const toDateKey = (value) => {
+  if (!value) return "";
+  const text = String(value);
+  if (/^\d{4}-\d{2}-\d{2}/.test(text)) return text.slice(0, 10);
+
+  const date = new Date(text);
+  if (Number.isNaN(date.getTime())) return "";
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${date.getFullYear()}-${month}-${day}`;
+};
+
+// True when `value` falls on `filterDate` ("YYYY-MM-DD"). An empty filter matches everything.
+export const matchesDateFilter = (value, filterDate) =>
+  !filterDate || toDateKey(value) === filterDate;

@@ -10,8 +10,8 @@ export default function SegmentedToggle({ options, value, onChange, fullWidth = 
       sx={{
         display: "inline-flex",
         width: fullWidth ? "100%" : "auto",
-        border: "1px solid #D1D5DB",
-        borderRadius: "6px",
+        border: "1px solid #D7DCE0",
+        borderRadius: "8px",
         overflow: "hidden",
         bgcolor: "#FFFFFF",
       }}
@@ -31,15 +31,15 @@ export default function SegmentedToggle({ options, value, onChange, fullWidth = 
               px,
               fontSize,
               fontWeight: isSelected ? 600 : 400,
-              color: isSelected ? "#2D5A43" : "#4B5563",
-              bgcolor: isSelected ? "#EBF3ED" : "#FFFFFF",
+              color: isSelected ? "#1D4ED8" : "#4B5563",
+              bgcolor: isSelected ? "#EFF6FF" : "#FFFFFF",
               borderRight: "1px solid #E5E7EB",
               transition: "all 0.15s ease",
               "&:last-child": {
                 borderRight: "none",
               },
               "&:hover": {
-                bgcolor: isSelected ? "#EBF3ED" : "#F9FAFB",
+                bgcolor: isSelected ? "#DBEAFE" : "#F9FAFB",
               },
             }}
           >

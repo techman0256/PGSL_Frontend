@@ -4,7 +4,7 @@ import { AdapterDayjs } from "@mui/x-date-pickers/AdapterDayjs";
 import dayjs from "dayjs";
 import { Controller } from "react-hook-form";
 
-export default function FormDatePicker({ control, name, rules }) {
+export default function FormDatePicker({ control, name, rules, format, size = "small" }) {
   return (
     <LocalizationProvider dateAdapter={AdapterDayjs}>
       <Controller
@@ -14,11 +14,12 @@ export default function FormDatePicker({ control, name, rules }) {
         render={({ field, fieldState }) => (
           <DatePicker
             value={field.value ? dayjs(field.value) : null}
+            format={format}
             onChange={(value) => field.onChange(value?.isValid() ? value.format("YYYY-MM-DD") : "")}
             slotProps={{
               textField: {
                 fullWidth: true,
-                size: "small",
+                size,
                 error: Boolean(fieldState.error),
                 helperText: fieldState.error?.message,
                 sx: {
@@ -27,7 +28,7 @@ export default function FormDatePicker({ control, name, rules }) {
                     bgcolor: "#FFFFFF",
                   },
                   "& .MuiOutlinedInput-root": {
-                    borderRadius: "6px",
+                    borderRadius: "8px",
                     bgcolor: "#FFFFFF",
                     "& input": {
                       backgroundColor: "#FFFFFF",
@@ -36,10 +37,10 @@ export default function FormDatePicker({ control, name, rules }) {
                       backgroundColor: "#FFFFFF",
                     },
                     "&.Mui-focused .MuiOutlinedInput-notchedOutline": {
-                      borderColor: "#2D5A43",
+                      borderColor: "#2563EB",
                     },
                   },
-                  "& .MuiInputLabel-root.Mui-focused": { color: "#2D5A43" },
+                  "& .MuiInputLabel-root.Mui-focused": { color: "#2563EB" },
                 },
               },
               desktopPaper: {
@@ -47,11 +48,11 @@ export default function FormDatePicker({ control, name, rules }) {
                   border: "1px solid #D1D5DB",
                   borderRadius: "10px",
                   "& .MuiPickersDay-root.Mui-selected": {
-                    bgcolor: "#2D5A43 !important",
-                    "&:hover": { bgcolor: "#234735 !important" },
+                    bgcolor: "#2563EB !important",
+                    "&:hover": { bgcolor: "#1D4ED8 !important" },
                   },
                   "& .MuiPickersDay-root:not(.Mui-selected):hover": {
-                    bgcolor: "#E8F0EB",
+                    bgcolor: "#EFF6FF",
                   },
                   "& .MuiPickersCalendarHeader-label": {
                     color: "#111827",
@@ -62,19 +63,19 @@ export default function FormDatePicker({ control, name, rules }) {
               day: {
                 sx: {
                   "&.Mui-selected, &.Mui-selected:hover": {
-                    bgcolor: "#2D5A43 !important",
+                    bgcolor: "#2563EB !important",
                     color: "#FFF",
-                    "&:hover": { bgcolor: "#234735 !important" },
+                    "&:hover": { bgcolor: "#1D4ED8 !important" },
                   },
                 },
               },
               actionBar: {
                 sx: {
                   "& .MuiButton-root": {
-                    color: "#2D5A43",
+                    color: "#2563EB",
                     fontWeight: 700,
-                    borderRadius: "6px",
-                    "&:hover": { bgcolor: "#E8F0EB" },
+                    borderRadius: "8px",
+                    "&:hover": { bgcolor: "#EFF6FF" },
                   },
                 },
               },

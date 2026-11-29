@@ -1,44 +1,42 @@
-
 import {
   Drawer,
   List,
   ListItemButton,
   ListItemIcon,
   ListItemText,
-  Toolbar,
   Typography,
-  Box
+  Box,
 } from "@mui/material";
 
-import DashboardIcon from "@mui/icons-material/Dashboard";
+import GridViewOutlinedIcon from "@mui/icons-material/GridViewOutlined";
+import LocalDrinkOutlinedIcon from "@mui/icons-material/LocalDrinkOutlined";
+import ScienceOutlinedIcon from "@mui/icons-material/ScienceOutlined";
+import StorageOutlinedIcon from "@mui/icons-material/StorageOutlined";
+import LightModeOutlinedIcon from "@mui/icons-material/LightModeOutlined";
+import Inventory2OutlinedIcon from "@mui/icons-material/Inventory2Outlined";
+import LocalShippingOutlinedIcon from "@mui/icons-material/LocalShippingOutlined";
+import PeopleAltOutlinedIcon from "@mui/icons-material/PeopleAltOutlined";
+import AccountTreeOutlinedIcon from "@mui/icons-material/AccountTreeOutlined";
 import LocalDrinkIcon from "@mui/icons-material/LocalDrink";
-import ScienceIcon from "@mui/icons-material/Science";
-import StorageIcon from "@mui/icons-material/Storage";
-import SettingsIcon from "@mui/icons-material/Settings";
-import InventoryIcon from "@mui/icons-material/Inventory2";
-import LocalShippingIcon from "@mui/icons-material/LocalShipping";
-import PeopleAltIcon from "@mui/icons-material/PeopleAlt";
-import AccountTreeIcon from "@mui/icons-material/AccountTree";
 
 import { NavLink } from "react-router-dom";
 import useAuth from "../context/useAuth";
 import { canAccessModule } from "../auth/roleAccess";
 
-const drawerWidth = 220;
-const drawerHeight = 1008;
-const menuWidth = 188;
-const menuItemHeight = 44;
+export const drawerWidth = 240;
+const sidebarBg = "#0F1E3D";
+const textMuted = "rgba(226, 232, 240, 0.78)";
 
 const menuItems = [
-  { text: "Dashboard", path: "/dashboard", module: "dashboard", icon: <DashboardIcon /> },
-  { text: "Milk Reception", path: "/milk-reception", module: "milk-reception", icon: <LocalDrinkIcon /> },
-  { text: "Quality Testing", path: "/quality-testing", module: "quality-testing", icon: <ScienceIcon /> },
-  { text: "Raw Milk Storage", path: "/raw-milk-storage", module: "raw-milk-storage", icon: <StorageIcon /> },
-  { text: "Processing", path: "/processing", module: "processing", icon: <SettingsIcon /> },
-  { text: "Inventory", path: "/inventory", module: "inventory", icon: <InventoryIcon /> },
-  { text: "Dispatch", path: "/dispatch", module: "dispatch", icon: <LocalShippingIcon /> },
-  { text: "Traceability", path: "/traceability", module: "traceability", icon: <AccountTreeIcon /> },
-  { text: "User Management", path: "/users", module: "users", icon: <PeopleAltIcon /> },
+  { text: "Dashboard", path: "/dashboard", module: "dashboard", icon: <GridViewOutlinedIcon /> },
+  { text: "Milk Reception", path: "/milk-reception", module: "milk-reception", icon: <LocalDrinkOutlinedIcon /> },
+  { text: "Quality Testing", path: "/quality-testing", module: "quality-testing", icon: <ScienceOutlinedIcon /> },
+  { text: "Raw Milk Storage", path: "/raw-milk-storage", module: "raw-milk-storage", icon: <StorageOutlinedIcon /> },
+  { text: "Processing", path: "/processing", module: "processing", icon: <LightModeOutlinedIcon /> },
+  { text: "Inventory", path: "/inventory", module: "inventory", icon: <Inventory2OutlinedIcon /> },
+  { text: "Dispatch", path: "/dispatch", module: "dispatch", icon: <LocalShippingOutlinedIcon /> },
+  { text: "Traceability", path: "/traceability", module: "traceability", icon: <AccountTreeOutlinedIcon /> },
+  { text: "User Management", path: "/users", module: "users", icon: <PeopleAltOutlinedIcon /> },
 ];
 
 export default function Sidebar() {
@@ -52,110 +50,97 @@ export default function Sidebar() {
       variant="permanent"
       sx={{
         width: drawerWidth,
-        height: drawerHeight,
         flexShrink: 0,
         "& .MuiDrawer-paper": {
           width: drawerWidth,
-          height: drawerHeight,
+          height: "100vh",
           boxSizing: "border-box",
-          backgroundColor: "#ffffff",
-          borderRight: "1px solid #dfe3e8",
-          overflowX: "hidden"
-        }
+          bgcolor: sidebarBg,
+          color: "#E2E8F0",
+          borderRight: "none",
+          overflowX: "hidden",
+        },
       }}
     >
-      <Toolbar
-        sx={{
-          minHeight: "44px !important",
-          height: 44,
-          px: "16px !important"
-        }}
-      >
-        <Typography
+      {/* Brand */}
+      <Box sx={{ display: "flex", alignItems: "center", gap: 1.5, px: 3, pt: 3, pb: 2.5 }}>
+        <Box
           sx={{
-            fontSize: 13,
-            fontWeight: 700,
-            whiteSpace: "nowrap"
+            width: 42,
+            height: 42,
+            borderRadius: "11px",
+            bgcolor: "#2563EB",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            color: "#FFFFFF",
+            flexShrink: 0,
+            boxShadow: "0 6px 16px rgba(37, 99, 235, 0.35)",
           }}
         >
-          PGSL Dairy Portal
-        </Typography>
-      </Toolbar>
+          <LocalDrinkIcon sx={{ fontSize: 22 }} />
+        </Box>
+        <Box sx={{ minWidth: 0 }}>
+          <Typography
+            sx={{ fontSize: 18, fontWeight: 800, color: "#FFFFFF", lineHeight: 1.15, letterSpacing: "-0.01em", whiteSpace: "nowrap" }}
+          >
+            PGSL Dairy
+          </Typography>
+          <Typography sx={{ fontSize: 12.5, fontWeight: 500, color: "rgba(226, 232, 240, 0.6)", lineHeight: 1.3, whiteSpace: "nowrap" }}>
+            Plant Portal
+          </Typography>
+        </Box>
+      </Box>
 
       <Box sx={{ px: 1.75, pt: 1 }}>
         <Typography
           sx={{
-            fontSize: 12,
-            fontWeight: 500,
-            color: "#6b7280",
-            lineHeight: "16px",
-            mb: 1
+            fontSize: 11.5,
+            fontWeight: 700,
+            color: "rgba(226, 232, 240, 0.55)",
+            letterSpacing: "0.1em",
+            px: 1,
+            mb: 1.25,
           }}
         >
           MAIN MENU
         </Typography>
 
-        <List
-          disablePadding
-          sx={{
-            width: menuWidth,
-            display: "flex",
-            flexDirection: "column",
-            gap: "8px"
-          }}
-        >
+        <List disablePadding sx={{ display: "flex", flexDirection: "column", gap: "6px" }}>
           {visibleMenuItems.map((item) => (
             <ListItemButton
               key={item.path}
               component={NavLink}
               to={item.path}
               sx={{
-                width: menuWidth,
-                height: menuItemHeight,
-                minHeight: menuItemHeight,
-                boxSizing: "border-box",
-                px: "16px",
+                height: 48,
+                px: "14px",
                 py: 0,
-                borderRadius: "5px",
-                color: "#303746",
-
+                borderRadius: "10px",
+                color: textMuted,
+                transition: "background-color .15s ease, color .15s ease",
                 "& .MuiListItemIcon-root": {
                   minWidth: 34,
-                  color: "#788292",
-                  alignItems: "center"
+                  color: textMuted,
+                  transition: "color .15s ease",
                 },
-
-                "& .MuiSvgIcon-root": {
-                  fontSize: 20
-                },
-
-                "& .MuiListItemText-root": {
-                  margin: 0
-                },
-
+                "& .MuiSvgIcon-root": { fontSize: 20 },
+                "& .MuiListItemText-root": { m: 0 },
                 "& .MuiListItemText-primary": {
-                  fontSize: 14,
-                  lineHeight: "16px",
-                  whiteSpace: "nowrap"
+                  fontSize: 15,
+                  fontWeight: 500,
+                  whiteSpace: "nowrap",
                 },
-
+                "&:hover": { backgroundColor: "rgba(255, 255, 255, 0.06)", color: "#FFFFFF" },
+                "&:hover .MuiListItemIcon-root": { color: "#FFFFFF" },
                 "&.active": {
-                  backgroundColor: "#EBF3ED",
-                  color: "#2D5A43"
+                  backgroundColor: "#2563EB",
+                  color: "#FFFFFF",
+                  boxShadow: "0 6px 16px rgba(37, 99, 235, 0.35)",
                 },
-
-                "&.active .MuiListItemIcon-root": {
-                  color: "#2D5A43"
-                },
-
-                "&.active .MuiListItemText-primary": {
-                  fontWeight: 600,
-                  color: "#2D5A43"
-                },
-
-                "&:hover": {
-                  backgroundColor: "#F9FAFB"
-                }
+                "&.active:hover": { backgroundColor: "#1D4ED8" },
+                "&.active .MuiListItemIcon-root": { color: "#FFFFFF" },
+                "&.active .MuiListItemText-primary": { fontWeight: 700 },
               }}
             >
               <ListItemIcon>{item.icon}</ListItemIcon>
