@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useForm, Controller, useWatch } from "react-hook-form";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useLocation } from "react-router-dom";
 import {
   Box,
   Paper,
@@ -12,32 +13,50 @@ import {
   TableContainer,
   TableHead,
   TableRow,
-  Chip,
   Button,
-  CircularProgress,
   Dialog,
-  DialogTitle,
   DialogContent,
   DialogActions,
+  Divider,
+  IconButton,
   TextField,
   MenuItem,
   Select,
+  FormControl,
+  FormHelperText,
   Snackbar,
   Alert,
-  IconButton,
-  Tooltip,
 } from "@mui/material";
 
 import Inventory2OutlinedIcon from "@mui/icons-material/Inventory2Outlined";
 import LayersOutlinedIcon from "@mui/icons-material/LayersOutlined";
 import WarningAmberOutlinedIcon from "@mui/icons-material/WarningAmberOutlined";
-import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
-import AddIcon from "@mui/icons-material/Add";
-import VisibilityOutlinedIcon from "@mui/icons-material/VisibilityOutlined";
+import AddRoundedIcon from "@mui/icons-material/AddRounded";
+import CloseRoundedIcon from "@mui/icons-material/CloseRounded";
 
-import SegmentedToggle from "../components/common/SegmentedToggle";
 import ContractNotice from "../components/common/ContractNotice";
-import RecordDetailsDialog from "../components/common/RecordDetailsDialog";
+import SegmentedToggle from "../components/common/SegmentedToggle";
+import { BRAND, labelSx, headCellSx, bodyCellSx } from "../components/common/uiTokens";
+import {
+  PageHeader,
+  TableHeader,
+  TableStateRow,
+  FilterSelect,
+  FilterToolbar,
+  OptionTiles,
+  StatusPill,
+  UnitAdornment,
+  InfoNote,
+  SubmitButton,
+  IconBadge,
+  FieldLabel,
+  StatTile,
+  InfoGrid,
+  DetailDialogShell,
+  RowActions,
+  SearchBox,
+  LoadMore,
+} from "../components/common/DetailDialogParts";
 
 import {
   getInventory,
@@ -51,38 +70,115 @@ const TAB_OPTIONS = [
   { value: "finished", label: "Finished Products" },
   { value: "raw", label: "Raw Materials" },
 ];
+const PRODUCT_UNITS = ["L", "Kg", "Units"];
+const MATERIAL_UNITS = ["Kg", "g", "L", "pcs"];
+const MATERIAL_MODES = [
+  { value: "restock", label: "Re-stock existing" },
+  { value: "new", label: "Add new material" },
+];
+const PAGE_SIZE = 10;
+
+const fmtQty = (value, unit) => {
+  const n = Number(value);
+  return Number.isFinite(n) ? `${n.toLocaleString()}${unit ? ` ${unit}` : ""}` : "-";
+};
+
+const isLowStock = (row) => row.stockLevel === "Low Stock";
+
+// Finished products filter on main / by-product; raw materials on their stock level (from the data).
+const rowCategory = (tab, row) =>
+  tab === "finished" ? (row.isByProduct ? "By-product" : "Main product") : row.stockLevel;
+const itemLabel = (item) =>
+  typeof item === "string" ? item : item?.material || item?.name || item?.product || "";
+
+function KpiCard({ icon, tone, label, value, unit, note }) {
+  return (
+    <Paper elevation={0} sx={{ p: 2.5, borderRadius: "12px", height: "100%", boxSizing: "border-box" }}>
+      <Box sx={{ display: "flex", alignItems: "center", gap: 1.5 }}>
+        <IconBadge icon={icon} size={40} tone={tone} />
+        <Box sx={{ minWidth: 0 }}>
+          <FieldLabel>{label}</FieldLabel>
+          <Typography sx={{ fontSize: "24px", fontWeight: 700, color: BRAND.ink, lineHeight: 1.1 }}>
+            {value}{" "}
+            <Typography component="span" sx={{ fontSize: "13px", fontWeight: 500, color: BRAND.muted }}>
+              {unit}
+            </Typography>
+          </Typography>
+        </Box>
+      </Box>
+      {note && (
+        <Typography sx={{ fontSize: "12px", color: BRAND.muted, mt: 1.25 }} noWrap title={note}>
+          {note}
+        </Typography>
+      )}
+    </Paper>
+  );
+}
 
 export default function InventoryManagement() {
   const queryClient = useQueryClient();
 
-  const [activeTab, setActiveTab] = useState("finished");
+  const location = useLocation();
+  const [activeTab, setActiveTab] = useState(
+    location.state?.tab === "raw" ? "raw" : "finished"
+  );
   const [selectedRecord, setSelectedRecord] = useState(null);
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [snackbar, setSnackbar] = useState({ open: false, message: "", severity: "success" });
+  const [search, setSearch] = useState("");
+  const [categoryFilter, setCategoryFilter] = useState("");
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
 
   const {
     data: inventoryQueryData,
     isLoading,
+    isError: inventoryQueryFailed,
+    error: inventoryQueryError,
   } = useQuery({
     queryKey: ["inventory"],
     queryFn: getInventory,
   });
 
-  const inventoryData = inventoryQueryData?.data || {
-    finishedProducts: [],
-    rawMaterials: [],
-    summary: { totalFinishedProducts: 7, totalRawMaterials: 4, lowStockCount: 2 },
-  };
-
   const backendPersisted = inventoryQueryData?.backendPersisted ?? false;
   const contractNotice = inventoryQueryData?.contractNotice;
 
-  const finishedProducts = inventoryData.finishedProducts || [];
-  const rawMaterials = inventoryData.rawMaterials || [];
-  const summary = inventoryData.summary || {
+  const finishedProducts = useMemo(
+    () => inventoryQueryData?.data?.finishedProducts || [],
+    [inventoryQueryData]
+  );
+  const rawMaterials = useMemo(
+    () => inventoryQueryData?.data?.rawMaterials || [],
+    [inventoryQueryData]
+  );
+  const summary = inventoryQueryData?.data?.summary || {
     totalFinishedProducts: finishedProducts.length,
     totalRawMaterials: rawMaterials.length,
-    lowStockCount: rawMaterials.filter((m) => m.stockLevel === "Low Stock").length,
+    lowStockCount: rawMaterials.filter(isLowStock).length,
+  };
+  const lowStockNames = (summary.lowStockItems || []).map(itemLabel).filter(Boolean);
+
+  const categoryOptions = useMemo(() => {
+    const rows = activeTab === "finished" ? finishedProducts : rawMaterials;
+    return [...new Set(rows.map((row) => rowCategory(activeTab, row)).filter(Boolean))].sort();
+  }, [activeTab, finishedProducts, rawMaterials]);
+
+  const filteredRows = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    const rows = activeTab === "finished" ? finishedProducts : rawMaterials;
+    return rows.filter(
+      (r) =>
+        (!categoryFilter || rowCategory(activeTab, r) === categoryFilter) &&
+        (!term ||
+          String((activeTab === "finished" ? r.product : r.material) || "").toLowerCase().includes(term))
+    );
+  }, [activeTab, finishedProducts, rawMaterials, search, categoryFilter]);
+  const visibleRows = filteredRows.slice(0, visibleCount);
+
+  const activeFilterCount = [categoryFilter, search.trim()].filter(Boolean).length;
+  const clearFilters = () => {
+    setCategoryFilter("");
+    setSearch("");
+    setVisibleCount(PAGE_SIZE);
   };
 
   const {
@@ -105,20 +201,21 @@ export default function InventoryManagement() {
 
   const watchedMaterialMode = useWatch({ control, name: "mode", defaultValue: "restock" });
   const selectedMaterialId = useWatch({ control, name: "materialId", defaultValue: "" });
+  const watchedUnit = useWatch({ control, name: "unit", defaultValue: "Kg" });
   const selectedMaterial = rawMaterials.find((material) => material._id === selectedMaterialId);
+
+  const onMutationSuccess = (message) => {
+    queryClient.invalidateQueries({ queryKey: ["inventory"] });
+    queryClient.invalidateQueries({ queryKey: ["inventory-raw-materials"] });
+    queryClient.invalidateQueries({ queryKey: ["inventory-finished-products"] });
+    setAddModalOpen(false);
+    reset();
+    setSnackbar({ open: true, message, severity: "success" });
+  };
 
   const addMaterialMutation = useMutation({
     mutationFn: addRawMaterial,
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["inventory"] });
-      setAddModalOpen(false);
-      reset();
-      setSnackbar({
-        open: true,
-        message: "Raw material added / restocked successfully!",
-        severity: "success",
-      });
-    },
+    onSuccess: () => onMutationSuccess("Raw material added / restocked successfully!"),
     onError: (err) => {
       setSnackbar({
         open: true,
@@ -130,16 +227,7 @@ export default function InventoryManagement() {
 
   const addProductMutation = useMutation({
     mutationFn: addFinishedProduct,
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["inventory"] });
-      setAddModalOpen(false);
-      reset();
-      setSnackbar({
-        open: true,
-        message: "Finished product added successfully!",
-        severity: "success",
-      });
-    },
+    onSuccess: () => onMutationSuccess("Finished product added successfully!"),
     onError: (err) => {
       setSnackbar({
         open: true,
@@ -149,6 +237,8 @@ export default function InventoryManagement() {
     },
   });
 
+  const isSaving = addMaterialMutation.isPending || addProductMutation.isPending;
+
   const openAddDialog = () => {
     reset({
       material: "",
@@ -156,7 +246,7 @@ export default function InventoryManagement() {
       mode: activeTab === "raw" ? "restock" : "new",
       product: "",
       quantity: "",
-      unit: "Kg",
+      unit: activeTab === "raw" ? "Kg" : "L",
       minThreshold: "5",
     });
     setAddModalOpen(true);
@@ -176,561 +266,456 @@ export default function InventoryManagement() {
     });
   };
 
+  const isFinished = activeTab === "finished";
+  const isRestock = !isFinished && watchedMaterialMode === "restock";
+  const quantityUnit = isRestock ? selectedMaterial?.unit || "-" : watchedUnit;
+  const colSpan = isFinished ? 4 : 5;
+
   return (
     <Box sx={{ width: "100%", maxWidth: 1160, mx: "auto", p: { xs: 1, md: 2 } }}>
-      {/* Page Header */}
-      <Box sx={{ mb: 3 }}>
-        <Typography variant="h5" sx={{ fontWeight: 700, color: "#111827", mb: 0.5 }}>
-          Inventory Management
-        </Typography>
-        <Typography sx={{ fontSize: "13px", color: "#6B7280" }}>
-          Automatically track finished products and raw materials used in processing.
-        </Typography>
-      </Box>
+      <PageHeader
+        title="Inventory Management"
+        subtitle="Automatically track finished products and raw materials used in processing."
+      />
 
-      {/* Contract Notice */}
       <ContractNotice notice={contractNotice} backendPersisted={backendPersisted} />
+      {inventoryQueryFailed && (
+        <Alert severity="error" sx={{ mb: 2 }}>
+          {getErrorMessage(inventoryQueryError, "Could not load inventory.")}
+        </Alert>
+      )}
 
-      {/* Top 3 KPI Metric Cards */}
+      {/* KPI cards */}
       <Grid container spacing={2.5} sx={{ mb: 3 }}>
-        {/* Card 1: Total Finished Products */}
         <Grid size={{ xs: 12, md: 4 }}>
-          <Paper
-            elevation={0}
-            sx={{
-              p: 2.5,
-              bgcolor: "#FFFFFF",
-              border: "1px solid #E5E7EB",
-              borderRadius: "8px",
-              height: "100%",
-              boxSizing: "border-box",
-            }}
-          >
-            <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", mb: 1 }}>
-              <Typography sx={{ fontSize: "12px", color: "#6B7280", fontWeight: 500 }}>
-                Total Finished Products
-              </Typography>
-              <Inventory2OutlinedIcon sx={{ fontSize: 18, color: "#6B7280" }} />
-            </Box>
-            <Typography sx={{ fontSize: "24px", fontWeight: 700, color: "#111827", lineHeight: 1.2 }}>
-              {summary.totalFinishedProducts}{" "}
-              <Typography component="span" sx={{ fontSize: "13px", fontWeight: 400, color: "#6B7280" }}>
-                product types
-              </Typography>
-            </Typography>
-            <Typography sx={{ fontSize: "11px", color: "#6B7280", mt: 0.5 }}>
-              {/* {summary.mainProductCount ?? 0} main products + {summary.byProductCount ?? 0} by-products */}
-            </Typography>
-          </Paper>
+          <KpiCard
+            icon={<Inventory2OutlinedIcon />}
+            label="Finished Products"
+            value={summary.totalFinishedProducts}
+            unit="product types"
+            note={
+              summary.mainProductCount != null
+                ? `${summary.mainProductCount} main products · ${summary.byProductCount ?? 0} by-products`
+                : "Including by-products"
+            }
+          />
         </Grid>
-
-        {/* Card 2: Total Raw Materials */}
         <Grid size={{ xs: 12, md: 4 }}>
-          <Paper
-            elevation={0}
-            sx={{
-              p: 2.5,
-              bgcolor: "#FFFFFF",
-              border: "1px solid #E5E7EB",
-              borderRadius: "8px",
-              height: "100%",
-              boxSizing: "border-box",
-            }}
-          >
-            <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", mb: 1 }}>
-              <Typography sx={{ fontSize: "12px", color: "#6B7280", fontWeight: 500 }}>
-                Total Raw Materials
-              </Typography>
-              <LayersOutlinedIcon sx={{ fontSize: 18, color: "#6B7280" }} />
-            </Box>
-            <Typography sx={{ fontSize: "24px", fontWeight: 700, color: "#111827", lineHeight: 1.2 }}>
-              {summary.totalRawMaterials}{" "}
-              <Typography component="span" sx={{ fontSize: "13px", fontWeight: 400, color: "#6B7280" }}>
-                material types
-              </Typography>
-            </Typography>
-            <Typography sx={{ fontSize: "11px", color: "#6B7280", mt: 0.5 }}>
-              Ingredients and packaging in inventory
-            </Typography>
-          </Paper>
+          <KpiCard
+            icon={<LayersOutlinedIcon />}
+            tone="indigo"
+            label="Raw Materials"
+            value={summary.totalRawMaterials}
+            unit="material types"
+            note="Ingredients and packaging in inventory"
+          />
         </Grid>
-
-        {/* Card 3: Low Stock Items */}
         <Grid size={{ xs: 12, md: 4 }}>
-          <Paper
-            elevation={0}
-            sx={{
-              p: 2.5,
-              bgcolor: "#FFFFFF",
-              border: "1px solid #E5E7EB",
-              borderRadius: "8px",
-              height: "100%",
-              boxSizing: "border-box",
-            }}
-          >
-            <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", mb: 1 }}>
-              <Typography sx={{ fontSize: "12px", color: "#6B7280", fontWeight: 500 }}>
-                Low Stock Items
-              </Typography>
-              <WarningAmberOutlinedIcon sx={{ fontSize: 18, color: "#D97706" }} />
-            </Box>
-            <Typography sx={{ fontSize: "24px", fontWeight: 700, color: "#111827", lineHeight: 1.2 }}>
-              {summary.lowStockCount}{" "}
-              <Typography component="span" sx={{ fontSize: "13px", fontWeight: 400, color: "#6B7280" }}>
-                materials
-              </Typography>
-            </Typography>
-            <Typography sx={{ fontSize: "11px", color: "#6B7280", mt: 0.5 }}>
-              {summary.lowStockItems?.join(" and ") || "None"}
-            </Typography>
-          </Paper>
+          <KpiCard
+            icon={<WarningAmberOutlinedIcon />}
+            tone={summary.lowStockCount > 0 ? "amber" : "green"}
+            label="Low Stock Items"
+            value={summary.lowStockCount}
+            unit="materials"
+            note={lowStockNames.length > 0 ? lowStockNames.join(", ") : "All materials are above threshold"}
+          />
         </Grid>
       </Grid>
 
-      {/* Main Table Paper: Current Inventory */}
-      <Paper
-        elevation={0}
-        sx={{
-          bgcolor: "#FFFFFF",
-          border: "1px solid #E5E7EB",
-          borderRadius: "8px",
-          overflow: "hidden",
-        }}
-      >
-        {/* Section Top Bar */}
-        <Box
-          sx={{
-            px: 3,
-            py: 2,
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            borderBottom: "1px solid #F3F4F6",
-          }}
-        >
-          <Typography sx={{ fontSize: "15px", fontWeight: 700, color: "#111827" }}>
-            Current Inventory
-          </Typography>
-
-          <Button
-            variant="outlined"
-            size="small"
-            startIcon={<AddIcon />}
-            onClick={openAddDialog}
-            sx={{
-              textTransform: "none",
-              fontSize: "12px",
-              fontWeight: 600,
-              color: "#374151",
-              borderColor: "#D1D5DB",
-              borderRadius: "6px",
-              px: 1.8,
-              py: 0.6,
-              "&:hover": { borderColor: "#9CA3AF", bgcolor: "#F9FAFB" },
-            }}
-          >
-            {activeTab === "finished" ? "Add Finished Product" : "Add Raw Material"}
-          </Button>
-        </Box>
-
-        {/* Tab Controls & Counters */}
-        <Box
-          sx={{
-            px: 3,
-            py: 1.5,
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            borderBottom: "1px solid #F3F4F6",
-          }}
+      {/* Table Card: Current Inventory */}
+      <Paper elevation={0} sx={{ borderRadius: "12px", overflow: "hidden" }}>
+        <TableHeader
+          title="Current Inventory"
+          subtitle={
+            isFinished
+              ? `${finishedProducts.length} product types · including by-products · showing ${visibleRows.length} of ${filteredRows.length}`
+              : `${rawMaterials.length} material types · showing ${visibleRows.length} of ${filteredRows.length}`
+          }
         >
           <SegmentedToggle
             options={TAB_OPTIONS}
             value={activeTab}
-            onChange={(val) => setActiveTab(val)}
             size="small"
-          />
-
-          <Typography sx={{ fontSize: "12px", color: "#6B7280" }}>
-            {activeTab === "finished"
-              ? `${finishedProducts.length} product types · including by-products`
-              : `${rawMaterials.length} material types`}
-          </Typography>
-        </Box>
-
-        {/* Information Notice Alert Box */}
-        <Box sx={{ px: 3, pt: 1.5, pb: 1 }}>
-          <Box
-            sx={{
-              display: "flex",
-              alignItems: "center",
-              gap: 1,
-              py: 0.8,
-              px: 1.5,
-              bgcolor: "#F9FAFB",
-              border: "1px solid #E5E7EB",
-              borderRadius: "6px",
+            onChange={(value) => {
+              setActiveTab(value);
+              clearFilters();
             }}
+          />
+          <Button
+            variant="contained"
+            startIcon={<AddRoundedIcon />}
+            onClick={openAddDialog}
+            sx={{ fontSize: "13px", borderRadius: "8px", height: 36 }}
           >
-            <InfoOutlinedIcon sx={{ fontSize: 16, color: "#6B7280" }} />
-            <Typography sx={{ fontSize: "12px", color: "#4B5563" }}>
-              {activeTab === "finished"
-                ? "Finished products and by-products are automatically added when a processing batch is completed."
-                : "Raw materials used during processing are automatically deducted from raw-material inventory."}
-            </Typography>
-          </Box>
+            {isFinished ? "Add Product" : "Add Material"}
+          </Button>
+        </TableHeader>
+        <FilterToolbar activeCount={activeFilterCount} onClear={clearFilters}>
+          <SearchBox
+            value={search}
+            placeholder={isFinished ? "Search product" : "Search material"}
+            onChange={(value) => {
+              setSearch(value);
+              setVisibleCount(PAGE_SIZE);
+            }}
+          />
+          <FilterSelect
+            label={isFinished ? "Type" : "Stock"}
+            allLabel={isFinished ? "All types" : "Any level"}
+            options={categoryOptions}
+            value={categoryFilter}
+            onChange={(value) => {
+              setCategoryFilter(value);
+              setVisibleCount(PAGE_SIZE);
+            }}
+          />
+        </FilterToolbar>
+
+        <Box sx={{ px: 3, pb: 2 }}>
+          <InfoNote>
+            {isFinished
+              ? "Finished products and by-products are automatically added when a processing batch is completed."
+              : "Raw materials used during processing are automatically deducted from raw-material inventory."}
+          </InfoNote>
         </Box>
 
-        {/* Table View */}
         <TableContainer>
-          {activeTab === "finished" ? (
-            /* Finished Products Table */
-            <Table size="small">
-              <TableHead>
-                <TableRow sx={{ bgcolor: "#FAFAFA" }}>
-                  <TableCell sx={{ fontSize: "12px", fontWeight: 600, color: "#6B7280", py: 1.5 }}>
-                    Product
-                  </TableCell>
-                  <TableCell sx={{ fontSize: "12px", fontWeight: 600, color: "#6B7280" }}>
-                    Quantity
-                  </TableCell>
-                  <TableCell sx={{ fontSize: "12px", fontWeight: 600, color: "#6B7280" }}>
-                    Unit
-                  </TableCell>
-                  <TableCell sx={{ fontSize: "12px", fontWeight: 600, color: "#6B7280" }}>
-                    Last Updated
-                  </TableCell>
-                  <TableCell align="right" sx={{ fontSize: "12px", fontWeight: 600, color: "#6B7280" }}>
-                    Actions
-                  </TableCell>
+          <Table size="small">
+            <TableHead>
+              {isFinished ? (
+                <TableRow>
+                  <TableCell sx={{ ...headCellSx, pl: 3 }}>Product</TableCell>
+                  <TableCell align="right" sx={headCellSx}>Quantity</TableCell>
+                  <TableCell sx={headCellSx}>Last Updated</TableCell>
+                  <TableCell align="right" sx={{ ...headCellSx, pr: 3 }}>Actions</TableCell>
                 </TableRow>
-              </TableHead>
-              <TableBody>
-                {isLoading ? (
-                  <TableRow>
-                    <TableCell colSpan={5} align="center" sx={{ py: 3 }}>
-                      <CircularProgress size={24} />
-                    </TableCell>
-                  </TableRow>
-                ) : (
-                  finishedProducts.map((row) => (
-                    <TableRow
-                      key={row._id || row.id || `${row.product}-${row.unit}`}
-                      hover
-                      sx={{ "&:last-child td, &:last-child th": { border: 0 } }}
-                    >
-                      <TableCell sx={{ fontSize: "13px", fontWeight: 500, color: "#1F2937" }}>
-                        {row.product}
-                        {row.isByProduct && (
-                          <Chip
-                            label="By-product"
-                            size="small"
-                            sx={{
-                              ml: 1,
-                              height: 18,
-                              fontSize: "10px",
-                              bgcolor: "#F3F4F6",
-                              color: "#4B5563",
-                              borderRadius: "4px",
-                            }}
-                          />
-                        )}
+              ) : (
+                <TableRow>
+                  <TableCell sx={{ ...headCellSx, pl: 3 }}>Material</TableCell>
+                  <TableCell align="right" sx={headCellSx}>Available</TableCell>
+                  <TableCell sx={headCellSx}>Last Used</TableCell>
+                  <TableCell sx={headCellSx}>Stock Level</TableCell>
+                  <TableCell align="right" sx={{ ...headCellSx, pr: 3 }}>Actions</TableCell>
+                </TableRow>
+              )}
+            </TableHead>
+            <TableBody>
+              <TableStateRow
+                colSpan={colSpan}
+                loading={isLoading}
+                empty={visibleRows.length === 0}
+                message={
+                  search
+                    ? "No items match your search."
+                    : isFinished
+                      ? "No finished products in inventory yet."
+                      : "No raw materials in inventory yet."
+                }
+              />
+              {!isLoading &&
+                visibleRows.map((row) =>
+                  isFinished ? (
+                    <TableRow key={row._id || row.id || `${row.product}-${row.unit}`} hover>
+                      <TableCell sx={{ ...bodyCellSx, pl: 3, fontWeight: 700 }}>
+                        <Box sx={{ display: "inline-flex", alignItems: "center", gap: 1 }}>
+                          {row.product}
+                          {row.isByProduct && <StatusPill label="By-product" tone="slate" />}
+                        </Box>
                       </TableCell>
-                      <TableCell sx={{ fontSize: "13px", fontWeight: 600, color: "#1F2937" }}>
-                        {row.quantity?.toLocaleString()}
+                      <TableCell align="right" sx={{ ...bodyCellSx, fontWeight: 700 }}>
+                        {fmtQty(row.quantity, row.unit)}
                       </TableCell>
-                      <TableCell sx={{ fontSize: "13px", color: "#4B5563" }}>
-                        {row.unit}
-                      </TableCell>
-                      <TableCell sx={{ fontSize: "13px", color: "#4B5563" }}>
+                      <TableCell sx={{ ...bodyCellSx, color: "#475569" }}>
                         {formatDisplayDateTime(row.lastUpdated)}
                       </TableCell>
-                      <TableCell align="right">
-                        <Tooltip title="View Details">
-                          <IconButton
-                            size="small"
-                            onClick={() => setSelectedRecord(row)}
-                            sx={{ color: "#6B7280", "&:hover": { color: "#2D5A43" } }}
-                          >
-                            <VisibilityOutlinedIcon fontSize="small" />
-                          </IconButton>
-                        </Tooltip>
+                      <TableCell align="right" sx={{ ...bodyCellSx, pr: 3 }}>
+                        <RowActions onView={() => setSelectedRecord(row)} />
                       </TableCell>
                     </TableRow>
-                  ))
-                )}
-              </TableBody>
-            </Table>
-          ) : (
-            /* Raw Materials Table */
-            <Table size="small">
-              <TableHead>
-                <TableRow sx={{ bgcolor: "#FAFAFA" }}>
-                  <TableCell sx={{ fontSize: "12px", fontWeight: 600, color: "#6B7280", py: 1.5 }}>
-                    Material
-                  </TableCell>
-                  <TableCell sx={{ fontSize: "12px", fontWeight: 600, color: "#6B7280" }}>
-                    Available Quantity
-                  </TableCell>
-                  <TableCell sx={{ fontSize: "12px", fontWeight: 600, color: "#6B7280" }}>
-                    Unit
-                  </TableCell>
-                  <TableCell sx={{ fontSize: "12px", fontWeight: 600, color: "#6B7280" }}>
-                    Last Used
-                  </TableCell>
-                  <TableCell sx={{ fontSize: "12px", fontWeight: 600, color: "#6B7280" }}>
-                    Stock Level
-                  </TableCell>
-                  <TableCell align="right" sx={{ fontSize: "12px", fontWeight: 600, color: "#6B7280" }}>
-                    Actions
-                  </TableCell>
-                </TableRow>
-              </TableHead>
-              <TableBody>
-                {isLoading ? (
-                  <TableRow>
-                    <TableCell colSpan={6} align="center" sx={{ py: 3 }}>
-                      <CircularProgress size={24} />
-                    </TableCell>
-                  </TableRow>
-                ) : (
-                  rawMaterials.map((row) => (
-                    <TableRow
-                      key={row._id || row.id || row.material}
-                      hover
-                      sx={{ "&:last-child td, &:last-child th": { border: 0 } }}
-                    >
-                      <TableCell sx={{ fontSize: "13px", fontWeight: 500, color: "#1F2937" }}>
-                        {row.material}
+                  ) : (
+                    <TableRow key={row._id || row.id || row.material} hover>
+                      <TableCell sx={{ ...bodyCellSx, pl: 3, fontWeight: 700 }}>{row.material}</TableCell>
+                      <TableCell align="right" sx={{ ...bodyCellSx, fontWeight: 700 }}>
+                        {fmtQty(row.availableQuantity, row.unit)}
                       </TableCell>
-                      <TableCell sx={{ fontSize: "13px", fontWeight: 600, color: "#1F2937" }}>
-                        {row.availableQuantity?.toLocaleString()}
-                      </TableCell>
-                      <TableCell sx={{ fontSize: "13px", color: "#4B5563" }}>
-                        {row.unit}
-                      </TableCell>
-                      <TableCell sx={{ fontSize: "13px", color: "#4B5563" }}>
+                      <TableCell sx={{ ...bodyCellSx, color: "#475569" }}>
                         {formatDisplayDateTime(row.lastUsed)}
                       </TableCell>
-                      <TableCell>
-                        <Chip
-                          label={row.stockLevel}
-                          size="small"
-                          sx={{
-                            height: 20,
-                            fontSize: "11px",
-                            fontWeight: 600,
-                            bgcolor: row.stockLevel === "Low Stock" ? "#FEF3C7" : "#DCFCE7",
-                            color: row.stockLevel === "Low Stock" ? "#92400E" : "#166534",
-                            borderRadius: "4px",
-                          }}
+                      <TableCell sx={bodyCellSx}>
+                        <StatusPill
+                          label={row.stockLevel || "-"}
+                          tone={isLowStock(row) ? "amber" : "green"}
                         />
                       </TableCell>
-                      <TableCell align="right">
-                        <Tooltip title="View Details">
-                          <IconButton
-                            size="small"
-                            onClick={() => setSelectedRecord(row)}
-                            sx={{ color: "#6B7280", "&:hover": { color: "#2D5A43" } }}
-                          >
-                            <VisibilityOutlinedIcon fontSize="small" />
-                          </IconButton>
-                        </Tooltip>
+                      <TableCell align="right" sx={{ ...bodyCellSx, pr: 3 }}>
+                        <RowActions onView={() => setSelectedRecord(row)} />
                       </TableCell>
                     </TableRow>
-                  ))
+                  )
                 )}
-              </TableBody>
-            </Table>
-          )}
+            </TableBody>
+          </Table>
         </TableContainer>
 
-        <Box sx={{ px: 3, py: 1.5, borderTop: "1px solid #F3F4F6" }}>
-          <Typography sx={{ fontSize: "11px", color: "#9CA3AF" }}>
-            {activeTab === "finished"
-              ?               "Finished products are combined by product and unit after processing."
+        <LoadMore
+          remaining={filteredRows.length - visibleRows.length}
+          onClick={() => setVisibleCount((c) => c + PAGE_SIZE)}
+          label={isFinished ? "Load more products" : "Load more materials"}
+        />
+
+        <Box sx={{ px: 3, pb: 1.5, pt: filteredRows.length > visibleRows.length ? 0 : 2 }}>
+          <Typography sx={{ fontSize: "12px", color: BRAND.muted }}>
+            {isFinished
+              ? "Finished products are combined by product and unit after processing."
               : "Low Stock indicates materials below their minimum stock level · Packaging counted in pieces."}
           </Typography>
         </Box>
       </Paper>
 
-      {/* Inventory item modal */}
-      <Dialog open={addModalOpen} onClose={() => setAddModalOpen(false)} maxWidth="xs" fullWidth>
-        <DialogTitle sx={{ fontSize: "16px", fontWeight: 700, color: "#111827" }}>
-          {activeTab === "finished" ? "Add Finished Product" : "Add / Restock Raw Material"}
-        </DialogTitle>
+      {/* Add / Restock dialog */}
+      <Dialog open={addModalOpen} onClose={isSaving ? undefined : () => setAddModalOpen(false)} maxWidth="sm" fullWidth>
+        <Box sx={{ display: "flex", alignItems: "center", gap: 1.5, px: 3, py: 2 }}>
+          <IconBadge icon={<AddRoundedIcon />} size={36} />
+          <Typography sx={{ flex: 1, fontSize: "16px", fontWeight: 700, color: BRAND.ink }}>
+            {isFinished ? "Add Finished Product" : "Add / Restock Raw Material"}
+          </Typography>
+          <IconButton
+            onClick={() => setAddModalOpen(false)}
+            disabled={isSaving}
+            aria-label="Close"
+            size="small"
+            sx={{ border: `1px solid ${BRAND.border}`, color: BRAND.ink }}
+          >
+            <CloseRoundedIcon fontSize="small" />
+          </IconButton>
+        </Box>
+        <Divider />
         <form onSubmit={handleSubmit(onAddSubmit)}>
-          <DialogContent sx={{ py: 1.5 }}>
-            {activeTab === "finished" ? (
-              <>
-                <Box sx={{ mb: 2 }}>
-                  <Typography sx={{ fontSize: "12px", fontWeight: 600, color: "#374151", mb: 0.5 }}>
-                    Product Name
-                  </Typography>
-                  <TextField
-                    fullWidth
-                    size="small"
-                    placeholder="e.g. Flavoured Milk"
-                    {...register("product", { required: "Product name is required" })}
-                    error={Boolean(errors.product)}
-                    helperText={errors.product?.message}
-                    sx={{ "& .MuiOutlinedInput-root": { borderRadius: "6px" } }}
-                  />
-                </Box>
-                <Typography sx={{ fontSize: "12px", fontWeight: 600, color: "#374151", mb: 0.5 }}>
-                  Unit
-                </Typography>
-                <Controller
-                  name="unit"
-                  control={control}
-                  render={({ field }) => (
-                    <Select {...field} fullWidth size="small" sx={{ borderRadius: "6px", fontSize: "13px" }}>
-                      <MenuItem value="L">L</MenuItem>
-                      <MenuItem value="Kg">Kg</MenuItem>
-                      <MenuItem value="Units">Units</MenuItem>
-                    </Select>
-                  )}
-                />
-              </>
-            ) : (
-              <>
-                <Typography sx={{ fontSize: "12px", fontWeight: 600, color: "#374151", mb: 0.5 }}>
-                  Action
-                </Typography>
-                <Controller
-                  name="mode"
-                  control={control}
-                  render={({ field }) => (
-                    <Select
-                      {...field}
+          <DialogContent sx={{ px: 3, py: 2.5 }}>
+            <Grid container spacing={2}>
+              {isFinished ? (
+                <>
+                  <Grid size={{ xs: 12 }}>
+                    <Typography sx={labelSx}>Product Name</Typography>
+                    <TextField
                       fullWidth
                       size="small"
-                      onChange={(event) => {
-                        field.onChange(event);
-                      }}
-                      sx={{ borderRadius: "6px", fontSize: "13px", mb: 2 }}
-                    >
-                      <MenuItem value="restock">Re-stock existing material</MenuItem>
-                      <MenuItem value="new">Add new material</MenuItem>
-                    </Select>
-                  )}
-                />
-                {watchedMaterialMode === "restock" ? (
-                  <Box sx={{ mb: 2 }}>
-                    <Typography sx={{ fontSize: "12px", fontWeight: 600, color: "#374151", mb: 0.5 }}>
-                      Material
-                    </Typography>
+                      placeholder="e.g. Flavoured Milk"
+                      {...register("product", { required: "Product name is required" })}
+                      error={Boolean(errors.product)}
+                      helperText={errors.product?.message}
+                      sx={{ "& input": { fontSize: "13px" } }}
+                    />
+                  </Grid>
+                  <Grid size={{ xs: 12 }}>
+                    <Typography sx={labelSx}>Unit</Typography>
                     <Controller
-                      name="materialId"
+                      name="unit"
                       control={control}
-                      rules={{ required: "Material is required" }}
                       render={({ field }) => (
-                        <Select {...field} fullWidth size="small" displayEmpty error={Boolean(errors.materialId)} sx={{ borderRadius: "6px", fontSize: "13px" }}>
-                          <MenuItem value=""><em>Select material</em></MenuItem>
-                          {rawMaterials.map((material) => (
-                            <MenuItem key={material._id} value={material._id}>
-                              {material.material} ({material.unit})
-                            </MenuItem>
-                          ))}
-                        </Select>
+                        <OptionTiles options={PRODUCT_UNITS} value={field.value} onChange={field.onChange} />
                       )}
                     />
-                    {errors.materialId && <Typography sx={{ fontSize: "11px", color: "#D32F2F", mt: 0.5 }}>{errors.materialId.message}</Typography>}
-                  </Box>
-                ) : (
-                  <>
-                    <Box sx={{ mb: 2 }}>
-                      <Typography sx={{ fontSize: "12px", fontWeight: 600, color: "#374151", mb: 0.5 }}>
-                        Material Name
-                      </Typography>
-                      <TextField
-                        fullWidth
-                        size="small"
-                        placeholder="e.g. Citric Acid"
-                        {...register("material", { required: "Material name is required" })}
-                        error={Boolean(errors.material)}
-                        helperText={errors.material?.message}
-                        sx={{ "& .MuiOutlinedInput-root": { borderRadius: "6px" } }}
+                  </Grid>
+                </>
+              ) : (
+                <>
+                  <Grid size={{ xs: 12 }}>
+                    <Typography sx={labelSx}>Action</Typography>
+                    <Controller
+                      name="mode"
+                      control={control}
+                      render={({ field }) => (
+                        <OptionTiles options={MATERIAL_MODES} value={field.value} onChange={field.onChange} />
+                      )}
+                    />
+                  </Grid>
+                  {isRestock ? (
+                    <Grid size={{ xs: 12 }}>
+                      <Typography sx={labelSx}>Material</Typography>
+                      <Controller
+                        name="materialId"
+                        control={control}
+                        rules={{ required: "Material is required" }}
+                        render={({ field }) => (
+                          <FormControl fullWidth size="small" error={Boolean(errors.materialId)}>
+                            <Select
+                              {...field}
+                              displayEmpty
+                              sx={{ fontSize: "13px" }}
+                              renderValue={(value) => {
+                                const m = rawMaterials.find((item) => item._id === value);
+                                return m ? (
+                                  <Typography component="span" sx={{ fontSize: "13px", fontWeight: 500 }}>
+                                    {m.material}
+                                  </Typography>
+                                ) : (
+                                  <Typography component="span" sx={{ fontSize: "13px", color: "#9CA3AF" }}>
+                                    Select a material...
+                                  </Typography>
+                                );
+                              }}
+                            >
+                              {rawMaterials.map((material) => (
+                                <MenuItem key={material._id} value={material._id} sx={{ fontSize: "13px" }}>
+                                  {material.material} · {fmtQty(material.availableQuantity, material.unit)} available
+                                </MenuItem>
+                              ))}
+                            </Select>
+                            {errors.materialId && <FormHelperText>{errors.materialId.message}</FormHelperText>}
+                          </FormControl>
+                        )}
                       />
-                    </Box>
-                    <Grid container spacing={2} sx={{ mb: 2 }}>
-                      <Grid size={{ xs: 7 }}>
-                        <Typography sx={{ fontSize: "12px", fontWeight: 600, color: "#374151", mb: 0.5 }}>Unit</Typography>
+                    </Grid>
+                  ) : (
+                    <>
+                      <Grid size={{ xs: 12 }}>
+                        <Typography sx={labelSx}>Material Name</Typography>
+                        <TextField
+                          fullWidth
+                          size="small"
+                          placeholder="e.g. Citric Acid"
+                          {...register("material", { required: "Material name is required" })}
+                          error={Boolean(errors.material)}
+                          helperText={errors.material?.message}
+                          sx={{ "& input": { fontSize: "13px" } }}
+                        />
+                      </Grid>
+                      <Grid size={{ xs: 12, sm: 7 }}>
+                        <Typography sx={labelSx}>Unit</Typography>
                         <Controller
                           name="unit"
                           control={control}
                           render={({ field }) => (
-                            <Select {...field} fullWidth size="small" sx={{ borderRadius: "6px", fontSize: "13px" }}>
-                              <MenuItem value="Kg">Kg</MenuItem>
-                              <MenuItem value="g">g</MenuItem>
-                              <MenuItem value="L">L</MenuItem>
-                              <MenuItem value="pcs">pcs</MenuItem>
-                            </Select>
+                            <OptionTiles options={MATERIAL_UNITS} value={field.value} onChange={field.onChange} />
                           )}
                         />
                       </Grid>
-                      <Grid size={{ xs: 5 }}>
-                        <Typography sx={{ fontSize: "12px", fontWeight: 600, color: "#374151", mb: 0.5 }}>Low-stock alert</Typography>
-                        <TextField fullWidth size="small" type="number" {...register("minThreshold", { required: "Threshold is required", min: { value: 0, message: "Threshold cannot be negative" } })} error={Boolean(errors.minThreshold)} helperText={errors.minThreshold?.message} />
+                      <Grid size={{ xs: 12, sm: 5 }}>
+                        <Typography sx={labelSx}>Low-stock alert</Typography>
+                        <TextField
+                          fullWidth
+                          size="small"
+                          type="number"
+                          slotProps={{ input: { endAdornment: <UnitAdornment unit={watchedUnit} /> } }}
+                          {...register("minThreshold", {
+                            required: "Threshold is required",
+                            min: { value: 0, message: "Threshold cannot be negative" },
+                          })}
+                          error={Boolean(errors.minThreshold)}
+                          helperText={errors.minThreshold?.message}
+                          sx={{ "& input": { fontSize: "13px" } }}
+                        />
                       </Grid>
-                    </Grid>
-                  </>
-                )}
-              </>
-            )}
+                    </>
+                  )}
+                </>
+              )}
 
-            <Box sx={{ mb: 2 }}>
-              <Typography sx={{ fontSize: "12px", fontWeight: 600, color: "#374151", mb: 0.5 }}>
-                {activeTab === "finished" ? "Starting Quantity" : watchedMaterialMode === "restock" ? "Quantity to add" : "Starting Quantity"}
-              </Typography>
-              <TextField
-                fullWidth
-                size="small"
-                placeholder="e.g. Citric Acid"
-                type="number"
-                slotProps={{ htmlInput: { step: "0.01", min: 0 } }}
-                {...register("quantity", { required: "Quantity is required", min: { value: 0, message: "Quantity cannot be negative" } })}
-                error={Boolean(errors.quantity)}
-                helperText={errors.quantity?.message}
-                sx={{ "& .MuiOutlinedInput-root": { borderRadius: "6px" } }}
-              />
-            </Box>
+              <Grid size={{ xs: 12 }}>
+                <Typography sx={labelSx}>{isRestock ? "Quantity to add" : "Starting Quantity"}</Typography>
+                <TextField
+                  fullWidth
+                  size="small"
+                  placeholder="e.g. 25"
+                  type="number"
+                  slotProps={{
+                    htmlInput: { step: "0.01", min: 0 },
+                    input: { endAdornment: <UnitAdornment unit={quantityUnit} /> },
+                  }}
+                  {...register("quantity", {
+                    required: "Quantity is required",
+                    min: { value: 0, message: "Quantity cannot be negative" },
+                  })}
+                  error={Boolean(errors.quantity)}
+                  helperText={errors.quantity?.message}
+                  sx={{ "& input": { fontSize: "13px" } }}
+                />
+              </Grid>
+            </Grid>
           </DialogContent>
-
-          <DialogActions sx={{ px: 3, pb: 2.5 }}>
+          <Divider />
+          <DialogActions sx={{ px: 3, py: 1.5, gap: 1 }}>
             <Button
               onClick={() => setAddModalOpen(false)}
-              sx={{ textTransform: "none", color: "#6B7280", fontSize: "13px" }}
+              disabled={isSaving}
+              variant="outlined"
+              sx={{ color: BRAND.ink, fontSize: "13px", px: 2.5, borderRadius: "8px" }}
             >
               Cancel
             </Button>
-            <Button
-              type="submit"
-              variant="contained"
-              disabled={addMaterialMutation.isPending || addProductMutation.isPending}
-              sx={{
-                bgcolor: "#2D5A43",
-                "&:hover": { bgcolor: "#244835" },
-                textTransform: "none",
-                fontSize: "13px",
-                borderRadius: "6px",
-              }}
-            >
-              {addMaterialMutation.isPending || addProductMutation.isPending ? "Adding..." : activeTab === "finished" ? "Add Product" : watchedMaterialMode === "restock" ? "Re-stock Material" : "Add Material"}
-            </Button>
+            <SubmitButton pending={isSaving}>
+              {isFinished ? "Add Product" : isRestock ? "Re-stock Material" : "Add Material"}
+            </SubmitButton>
           </DialogActions>
         </form>
       </Dialog>
 
       {/* Details Modal */}
-      <RecordDetailsDialog
-        open={Boolean(selectedRecord)}
-        onClose={() => setSelectedRecord(null)}
-        title="Inventory Item Details"
-        data={selectedRecord}
-      />
+      {selectedRecord && (
+        <DetailDialogShell
+          open
+          onClose={() => setSelectedRecord(null)}
+          title={selectedRecord.material ? "Raw Material Details" : "Finished Product Details"}
+          icon={selectedRecord.material ? <LayersOutlinedIcon /> : <Inventory2OutlinedIcon />}
+        >
+          {selectedRecord.material ? (
+            <>
+              <Box sx={{ display: "flex", gap: 1.5, flexDirection: { xs: "column", sm: "row" } }}>
+                <StatTile label="Material" value={selectedRecord.material} />
+                <StatTile
+                  label="Available"
+                  value={fmtQty(selectedRecord.availableQuantity, selectedRecord.unit)}
+                  highlight
+                />
+                <StatTile
+                  label="Stock Level"
+                  value={
+                    <StatusPill
+                      label={selectedRecord.stockLevel || "-"}
+                      tone={isLowStock(selectedRecord) ? "amber" : "green"}
+                    />
+                  }
+                />
+              </Box>
+              <InfoGrid
+                items={[
+                  { label: "Unit", value: selectedRecord.unit || "-" },
+                  {
+                    label: "Low-stock Threshold",
+                    value: fmtQty(
+                      selectedRecord.lowStockThreshold ?? selectedRecord.minLevel,
+                      selectedRecord.unit
+                    ),
+                  },
+                  { label: "Last Used", value: formatDisplayDateTime(selectedRecord.lastUsed) },
+                  { label: "Last Updated", value: formatDisplayDateTime(selectedRecord.lastUpdated || selectedRecord.updatedAt) },
+                ]}
+              />
+            </>
+          ) : (
+            <>
+              <Box sx={{ display: "flex", gap: 1.5, flexDirection: { xs: "column", sm: "row" } }}>
+                <StatTile label="Product" value={selectedRecord.product || "-"} />
+                <StatTile
+                  label="Quantity"
+                  value={fmtQty(selectedRecord.quantity, selectedRecord.unit)}
+                  highlight
+                />
+              </Box>
+              <InfoGrid
+                items={[
+                  { label: "Type", value: selectedRecord.isByProduct ? "By-product" : "Main product" },
+                  { label: "Unit", value: selectedRecord.unit || "-" },
+                  { label: "Last Updated", value: formatDisplayDateTime(selectedRecord.lastUpdated) },
+                ]}
+                columns={3}
+              />
+            </>
+          )}
+        </DetailDialogShell>
+      )}
 
-      {/* Feedback Snackbar */}
       <Snackbar
         open={snackbar.open}
         autoHideDuration={4000}
@@ -741,7 +726,7 @@ export default function InventoryManagement() {
           severity={snackbar.severity}
           variant="filled"
           onClose={() => setSnackbar({ ...snackbar, open: false })}
-          sx={{ borderRadius: "6px" }}
+          sx={{ borderRadius: "8px" }}
         >
           {snackbar.message}
         </Alert>

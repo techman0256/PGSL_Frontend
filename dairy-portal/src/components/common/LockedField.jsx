@@ -8,15 +8,22 @@ export default function LockedField({
   topSubtitle,
   bottomNote,
   fullWidth = true,
+  size = "small",
 }) {
   return (
     <Box sx={{ width: fullWidth ? "100%" : "auto" }}>
       <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", mb: 0.5 }}>
-        <Typography sx={{ fontSize: "12px", fontWeight: 600, color: "#374151" }}>
+        <Typography
+          sx={{
+            fontSize: size === "small" ? "12px" : "14px",
+            fontWeight: 600,
+            color: size === "small" ? "#374151" : "#0F1E3D",
+          }}
+        >
           {label}
         </Typography>
         {topSubtitle && (
-          <Typography sx={{ fontSize: "11px", color: "#6B7280" }}>
+          <Typography sx={{ fontSize: "12px", color: "#6B7280" }}>
             {topSubtitle}
           </Typography>
         )}
@@ -24,7 +31,7 @@ export default function LockedField({
 
       <TextField
         fullWidth
-        size="small"
+        size={size}
         value={value || ""}
         placeholder={placeholder}
         slotProps={{
@@ -32,18 +39,19 @@ export default function LockedField({
             readOnly: true,
             endAdornment: (
               <InputAdornment position="end">
-                <LockOutlinedIcon sx={{ fontSize: 16, color: "#9CA3AF" }} />
+                <LockOutlinedIcon sx={{ fontSize: 16, color: "#6B7280" }} />
               </InputAdornment>
             ),
           },
         }}
         sx={{
           "& .MuiOutlinedInput-root": {
-            bgcolor: "#F9FAFB",
-            borderRadius: "6px",
+            bgcolor: "#F1F5F9",
+            borderRadius: "8px",
             color: "#4B5563",
             "& fieldset": {
-              borderColor: "#E5E7EB",
+              borderColor: "#CBD5E1",
+              borderStyle: "dashed",
             },
             "&:hover fieldset": {
               borderColor: "#D1D5DB",
@@ -53,14 +61,14 @@ export default function LockedField({
             },
           },
           "& .MuiInputBase-input": {
-            fontSize: "13px",
+            fontSize: size === "small" ? "13px" : "15px",
             cursor: "not-allowed",
           },
         }}
       />
 
       {bottomNote && (
-        <Typography sx={{ fontSize: "11px", color: "#9CA3AF", mt: 0.5 }}>
+        <Typography sx={{ fontSize: size === "small" ? "12px" : "13px", color: "#6B7280", mt: 0.75 }}>
           {bottomNote}
         </Typography>
       )}

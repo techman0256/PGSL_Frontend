@@ -14,32 +14,50 @@ import {
   TableContainer,
   TableHead,
   TableRow,
-  IconButton,
-  Tooltip,
-  CircularProgress,
   Snackbar,
   Alert,
-  InputAdornment,
   MenuItem,
   Select,
   FormControl,
-  Stack,
-  Chip,
+  FormHelperText,
+  IconButton,
 } from "@mui/material";
 
-import VisibilityOutlinedIcon from "@mui/icons-material/VisibilityOutlined";
-import DeleteOutlineOutlinedIcon from "@mui/icons-material/DeleteOutlineOutlined";
-import AddIcon from "@mui/icons-material/Add";
+import FactoryOutlinedIcon from "@mui/icons-material/FactoryOutlined";
+import AddRoundedIcon from "@mui/icons-material/AddRounded";
+import CloseRoundedIcon from "@mui/icons-material/CloseRounded";
 
-import SegmentedToggle from "../components/common/SegmentedToggle";
 import LockedField from "../components/common/LockedField";
 import ContractNotice from "../components/common/ContractNotice";
-import RecordDetailsDialog from "../components/common/RecordDetailsDialog";
 import DeleteConfirmDialog from "../components/common/DeleteConfirmDialog";
 import FormDatePicker from "../components/common/FormDatePicker";
 import FormTimePicker from "../components/common/FormTimePicker";
 import useAuth from "../context/useAuth";
 import { canDeleteOperationalRecords } from "../auth/roleAccess";
+import { BRAND, labelSx, headCellSx, bodyCellSx } from "../components/common/uiTokens";
+import {
+  PageHeader,
+  CardHeader,
+  TableHeader,
+  TableStateRow,
+  DateFilter,
+  FilterSelect,
+  FilterToolbar,
+  OptionTiles,
+  StatusPill,
+  UnitAdornment,
+  FormFooter,
+  SubmitButton,
+  NoteBox,
+  MilkTypeDot,
+  StatTile,
+  InfoGrid,
+  FieldLabel,
+  DetailDialogShell,
+  RowActions,
+  SearchBox,
+  LoadMore,
+} from "../components/common/DetailDialogParts";
 
 import {
   getProcessingBatches,
@@ -52,10 +70,92 @@ import {
   getLocalDate,
   getLocalTime,
   formatDisplayDate,
+  formatDisplayTime,
+  matchesDateFilter,
 } from "../utils/dateTime";
 import { getErrorMessage } from "../utils/errorMessage";
 
 const BY_PRODUCT_OPTIONS = ["Cream", "Whey", "Buttermilk", "Skimmed Milk"];
+const PAGE_SIZE = 10;
+
+const getRowId = (row) => row.id || row.processingId;
+
+const fmtQty = (value, unit) => {
+  const n = Number(value);
+  return Number.isFinite(n) ? `${n.toLocaleString()}${unit ? ` ${unit}` : ""}` : "-";
+};
+
+// Material / by-product line items come back in a few shapes from the API.
+const itemName = (item) => item?.material || item?.byProduct || item?.name || item?.product || "-";
+const itemQty = (item) => fmtQty(item?.quantityUsed ?? item?.quantity, item?.unit);
+
+function MilkTypeLabel({ type }) {
+  return (
+    <Box component="span" sx={{ display: "inline-flex", alignItems: "center", gap: 1 }}>
+      <MilkTypeDot type={type} />
+      {type || "-"}
+    </Box>
+  );
+}
+
+/** Removable line-item chip. */
+function ItemChip({ label, onRemove }) {
+  return (
+    <Box
+      component="span"
+      sx={{
+        display: "inline-flex",
+        alignItems: "center",
+        gap: 0.5,
+        pl: 1.25,
+        pr: onRemove ? 0.25 : 1.25,
+        py: 0.25,
+        borderRadius: "999px",
+        bgcolor: BRAND.soft,
+        border: "1px solid #BFDBFE",
+        color: "#1E3A8A",
+        fontSize: "12px",
+        fontWeight: 600,
+      }}
+    >
+      {label}
+      {onRemove && (
+        <IconButton
+          size="small"
+          onClick={onRemove}
+          aria-label={`Remove ${label}`}
+          sx={{ p: 0.25, color: "#1E3A8A", "&:hover": { bgcolor: "#DBEAFE" } }}
+        >
+          <CloseRoundedIcon sx={{ fontSize: 14 }} />
+        </IconButton>
+      )}
+    </Box>
+  );
+}
+
+/** Bordered sub-section within the form. */
+function SubPanel({ title, subtitle, children }) {
+  return (
+    <Box sx={{ p: 2, height: "100%", boxSizing: "border-box", bgcolor: "#F8FAFC", borderRadius: "10px", border: `1px solid ${BRAND.border}` }}>
+      <Typography sx={{ fontSize: "13px", fontWeight: 700, color: BRAND.ink }}>{title}</Typography>
+      {subtitle && (
+        <Typography sx={{ fontSize: "12px", color: BRAND.muted, mb: 1.5 }}>{subtitle}</Typography>
+      )}
+      {children}
+    </Box>
+  );
+}
+
+const addButtonSx = {
+  height: 40,
+  width: "100%",
+  fontSize: "13px",
+  borderRadius: "8px",
+  bgcolor: "#FFFFFF",
+  color: BRAND.main,
+  border: "1px solid #BFDBFE",
+  "&:hover": { bgcolor: BRAND.soft },
+};
 
 export default function MilkProcessing() {
   const queryClient = useQueryClient();
@@ -63,14 +163,19 @@ export default function MilkProcessing() {
   const canDeleteProcessingBatches = canDeleteOperationalRecords(user?.role);
 
   const [selectedRecord, setSelectedRecord] = useState(null);
-  const [deleteTargetId, setDeleteTargetId] = useState(null);
+  const [deleteTarget, setDeleteTarget] = useState(null);
   const [snackbar, setSnackbar] = useState({ open: false, message: "", severity: "success" });
-
   const [activeTab, setActiveTab] = useState("Liquid Milk");
+  const [productFilter, setProductFilter] = useState("");
+  const [dateFilter, setDateFilter] = useState("");
+  const [search, setSearch] = useState("");
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
 
   const {
     data: processingQueryData,
     isLoading,
+    isError: processingQueryFailed,
+    error: processingQueryError,
   } = useQuery({
     queryKey: ["processing-batches"],
     queryFn: getProcessingBatches,
@@ -90,9 +195,35 @@ export default function MilkProcessing() {
     queryFn: getFinishedProducts,
   });
 
-  const batches = processingQueryData?.data || [];
+  const batches = useMemo(() => processingQueryData?.data || [], [processingQueryData]);
   const backendPersisted = processingQueryData?.backendPersisted ?? false;
   const contractNotice = processingQueryData?.contractNotice;
+
+  const productNames = useMemo(
+    () => [...new Set(batches.map((b) => b.product).filter(Boolean))].sort(),
+    [batches]
+  );
+
+  const filteredBatches = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    return batches.filter(
+      (b) =>
+        (!productFilter || b.product === productFilter) &&
+        matchesDateFilter(b.date, dateFilter) &&
+        (!term ||
+          String(b.processingId || "").toLowerCase().includes(term) ||
+          String(b.inputBatchId || "").toLowerCase().includes(term))
+    );
+  }, [batches, productFilter, dateFilter, search]);
+  const visibleBatches = filteredBatches.slice(0, visibleCount);
+  const resetPaging = () => setVisibleCount(PAGE_SIZE);
+  const activeFilterCount = [productFilter, dateFilter, search.trim()].filter(Boolean).length;
+  const clearFilters = () => {
+    setProductFilter("");
+    setDateFilter("");
+    setSearch("");
+    resetPaging();
+  };
 
   const {
     register,
@@ -127,7 +258,7 @@ export default function MilkProcessing() {
   const { fields: byProductFields, append: appendByProduct, remove: removeByProduct } =
     useFieldArray({ control, name: "addedByProducts" });
 
-  const watchedBatchId = useWatch({ control, name: "inputMilkBatch", defaultValue: "MR-20261007-004" });
+  const watchedBatchId = useWatch({ control, name: "inputMilkBatch", defaultValue: "" });
   const watchedUnit = useWatch({ control, name: "unit", defaultValue: "L" });
   const watchedByProductUnit = useWatch({ control, name: "byProductUnit", defaultValue: "L" });
   const watchedMaterialType = useWatch({ control, name: "materialType", defaultValue: "" });
@@ -148,6 +279,7 @@ export default function MilkProcessing() {
     [activeTab, processableProducts]
   );
   const activeProductName = selectedProduct?.product || "";
+  const outputUnit = selectedProduct?.unit || watchedUnit || "-";
 
   const selectedStorageBatch = useMemo(
     () => storageRecords.find((s) => s.batchId === watchedBatchId),
@@ -170,7 +302,6 @@ export default function MilkProcessing() {
 
   const handleAddMaterialItem = () => {
     if (!watchedMaterialType || !watchedMaterialQty) return;
-    const selectedMaterial = rawMaterials.find((material) => material.material === watchedMaterialType);
     appendMaterial({
       material: watchedMaterialType,
       quantity: Number(watchedMaterialQty),
@@ -205,12 +336,12 @@ export default function MilkProcessing() {
         severity: "success",
       });
       reset({
-        inputMilkBatch: storageRecords[0]?.batchId || "",
+        inputMilkBatch: "",
         inputQuantity: "",
         processingDate: getLocalDate(),
         processingTime: getLocalTime(),
         outputQuantity: "",
-        unit: processableProducts[0]?.unit || "L",
+        unit: selectedProduct?.unit || "L",
         remarks: "",
         materialType: "",
         materialQty: "",
@@ -235,7 +366,7 @@ export default function MilkProcessing() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["processing-batches"] });
       queryClient.invalidateQueries({ queryKey: ["inventory"] });
-      setDeleteTargetId(null);
+      setDeleteTarget(null);
       setSnackbar({
         open: true,
         message: "Processing batch deleted.",
@@ -279,82 +410,112 @@ export default function MilkProcessing() {
 
   return (
     <Box sx={{ width: "100%", maxWidth: 1160, mx: "auto", p: { xs: 1, md: 2 } }}>
-      {/* Page Header */}
-      <Box sx={{ mb: 3 }}>
-        <Typography variant="h5" sx={{ fontWeight: 700, color: "#111827", mb: 0.5 }}>
-          Milk Processing
-        </Typography>
-        <Typography sx={{ fontSize: "13px", color: "#6B7280" }}>
-          Process stored milk into liquid milk and dairy products.
-        </Typography>
-      </Box>
+      <PageHeader
+        title="Milk Processing"
+        subtitle="Process stored milk into liquid milk and dairy products."
+      />
 
-      {/* Contract / Endpoint Transparency Notice */}
       <ContractNotice notice={contractNotice} backendPersisted={backendPersisted} />
+      {processingQueryFailed && (
+        <Alert severity="error" sx={{ mb: 2 }}>
+          {getErrorMessage(processingQueryError, "Could not load processing batches.")}
+        </Alert>
+      )}
 
       {/* Form Card: Create Processing Batch */}
-      <Paper
-        elevation={0}
-        sx={{
-          p: 3,
-          mb: 3,
-          bgcolor: "#FFFFFF",
-          border: "1px solid #E5E7EB",
-          borderRadius: "8px",
-        }}
-      >
-        <Typography sx={{ fontSize: "15px", fontWeight: 700, color: "#111827", mb: 2.5 }}>
-          Create Processing Batch
-        </Typography>
+      <Paper elevation={0} sx={{ p: 3, mb: 3, borderRadius: "12px" }}>
+        <CardHeader icon={<FactoryOutlinedIcon />} title="Create Processing Batch" />
 
         <form onSubmit={handleSubmit(onSubmit)}>
           <Grid container spacing={2.5}>
-            {/* Row 1: processing_id, Input Milk Batch, Input Quantity */}
-            <Grid size={{ xs: 12, md: 4 }}>
-              <LockedField
-                label="processing_id"
-                placeholder="—"
-                value="—"
-              />
-            </Grid>
-
-            <Grid size={{ xs: 12, md: 4 }}>
-              <Typography sx={{ fontSize: "12px", fontWeight: 600, color: "#374151", mb: 0.5 }}>
-                Input Milk Batch
-              </Typography>
+            {/* Row 1: Input Milk Batch & Processing ID */}
+            <Grid size={{ xs: 12, md: 6 }}>
+              <Typography sx={labelSx}>Input Milk Batch</Typography>
               <Controller
                 name="inputMilkBatch"
                 control={control}
                 rules={{ required: "Input Milk Batch is required" }}
                 render={({ field }) => (
                   <FormControl fullWidth size="small" error={Boolean(errors.inputMilkBatch)}>
-                    <Select {...field} sx={{ borderRadius: "6px", fontSize: "13px" }}>
+                    <Select
+                      {...field}
+                      displayEmpty
+                      sx={{ fontSize: "13px" }}
+                      renderValue={(value) =>
+                        value ? (
+                          <Typography component="span" sx={{ fontSize: "13px", fontWeight: 500 }}>
+                            {value}
+                          </Typography>
+                        ) : (
+                          <Typography component="span" sx={{ fontSize: "13px", color: "#9CA3AF" }}>
+                            Select a stored batch...
+                          </Typography>
+                        )
+                      }
+                    >
+                      {storageRecords.length === 0 && (
+                        <MenuItem value="" disabled sx={{ fontSize: "13px" }}>
+                          No stored batches are available for processing
+                        </MenuItem>
+                      )}
                       {storageRecords.map((s) => (
                         <MenuItem key={s.batchId} value={s.batchId} sx={{ fontSize: "13px" }}>
-                          {s.batchId} ({s.milkType || "Milk"} · {s.milkLeft ?? 0} L left)
+                          {s.batchId} · {s.milkType || "Milk"} · {s.milkLeft ?? 0} L left
                         </MenuItem>
                       ))}
                     </Select>
+                    {errors.inputMilkBatch && (
+                      <FormHelperText>{errors.inputMilkBatch.message}</FormHelperText>
+                    )}
                   </FormControl>
                 )}
               />
+              {selectedStorageBatch && (
+                <Box
+                  sx={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 1,
+                    mt: 0.75,
+                    px: 1.25,
+                    py: 0.25,
+                    borderRadius: "999px",
+                    bgcolor: BRAND.soft,
+                  }}
+                >
+                  <MilkTypeDot type={selectedMilkType} />
+                  <Typography sx={{ fontSize: "12px", fontWeight: 600, color: BRAND.ink }}>
+                    {selectedMilkType}
+                  </Typography>
+                  <Typography sx={{ fontSize: "10px", fontWeight: 700, color: BRAND.muted }}>
+                    AVAILABLE
+                  </Typography>
+                  <Typography sx={{ fontSize: "12px", fontWeight: 700, color: BRAND.main }}>
+                    {fmtQty(selectedStorageBatch.milkLeft ?? 0, "L")}
+                  </Typography>
+                </Box>
+              )}
             </Grid>
 
+            <Grid size={{ xs: 12, md: 6 }}>
+              <LockedField
+                label="Processing ID"
+                bottomNote="Auto-generated when the batch is saved"
+              />
+            </Grid>
+
+            {/* Row 2: Input Quantity, Date, Time */}
             <Grid size={{ xs: 12, md: 4 }}>
-              <Typography sx={{ fontSize: "12px", fontWeight: 600, color: "#374151", mb: 0.5 }}>
-                Input Quantity (Litres)
-              </Typography>
+              <Typography sx={labelSx}>Input Quantity (Litres)</Typography>
               <TextField
                 fullWidth
                 size="small"
                 type="number"
+                placeholder="e.g. 300"
                 slotProps={{
                   htmlInput: { step: "any" },
-                  input: {
-                    endAdornment: <InputAdornment position="end">L</InputAdornment>,
-                  },
+                  input: { endAdornment: <UnitAdornment unit="L" /> },
                 }}
-                placeholder="300"
                 {...register("inputQuantity", {
                   required: "Input quantity is required",
                   min: { value: 1, message: "Must be greater than 0" },
@@ -375,21 +536,12 @@ export default function MilkProcessing() {
                 })}
                 error={Boolean(errors.inputQuantity)}
                 helperText={errors.inputQuantity?.message}
-                sx={{ "& .MuiOutlinedInput-root": { borderRadius: "6px" } }}
+                sx={{ "& input": { fontSize: "13px" } }}
               />
             </Grid>
 
-            <Grid size={{ xs: 12 }}>
-              <Typography sx={{ fontSize: "11px", color: "#6B7280" }}>
-                Only quality-tested milk batches available in Raw Milk Storage are listed. Enter the quantity to use from the selected batch.
-              </Typography>
-            </Grid>
-
-            {/* Row 2: Processing Date & Processing Time */}
-            <Grid size={{ xs: 12, md: 6 }}>
-              <Typography sx={{ fontSize: "12px", fontWeight: 600, color: "#374151", mb: 0.5 }}>
-                Processing Date
-              </Typography>
+            <Grid size={{ xs: 12, md: 4 }}>
+              <Typography sx={labelSx}>Processing Date</Typography>
               <FormDatePicker
                 control={control}
                 name="processingDate"
@@ -397,10 +549,8 @@ export default function MilkProcessing() {
               />
             </Grid>
 
-            <Grid size={{ xs: 12, md: 6 }}>
-              <Typography sx={{ fontSize: "12px", fontWeight: 600, color: "#374151", mb: 0.5 }}>
-                Processing Time
-              </Typography>
+            <Grid size={{ xs: 12, md: 4 }}>
+              <Typography sx={labelSx}>Processing Time</Typography>
               <FormTimePicker
                 control={control}
                 name="processingTime"
@@ -408,466 +558,397 @@ export default function MilkProcessing() {
               />
             </Grid>
 
-            {/* Section: Raw Materials Used */}
-            <Grid size={{ xs: 12 }}>
-              <Box sx={{ p: 2, bgcolor: "#F9FAFB", borderRadius: "6px", border: "1px solid #E5E7EB" }}>
-                <Typography sx={{ fontSize: "13px", fontWeight: 650, color: "#111827", mb: 0.5 }}>
-                  Raw Materials Used
-                </Typography>
-                <Typography sx={{ fontSize: "11px", color: "#6B7280", mb: 1.5 }}>
-                  Select materials from Inventory only when required. Examples: Citric Acid, Starter Culture, Salt or other required materials.
-                </Typography>
+            {/* Row 3: Product Type, Output & Remarks */}
+            <Grid size={{ xs: 12, md: 4 }}>
+              <Typography sx={labelSx}>Product Type</Typography>
+              <FormControl fullWidth size="small">
+                <Select
+                  value={activeProductName}
+                  displayEmpty
+                  onChange={(e) => handleProductTypeChange(e.target.value)}
+                  sx={{ fontSize: "13px" }}
+                  renderValue={(value) =>
+                    value ? (
+                      <Typography component="span" sx={{ fontSize: "13px", fontWeight: 500 }}>
+                        {value}
+                      </Typography>
+                    ) : (
+                      <Typography component="span" sx={{ fontSize: "13px", color: "#9CA3AF" }}>
+                        Select a product...
+                      </Typography>
+                    )
+                  }
+                >
+                  {processableProducts.length === 0 && (
+                    <MenuItem value="" disabled sx={{ fontSize: "13px" }}>
+                      No processable products are configured in Inventory
+                    </MenuItem>
+                  )}
+                  {processableProducts.map((product) => (
+                    <MenuItem
+                      key={`${product.product}-${product.unit}`}
+                      value={product.product}
+                      sx={{ fontSize: "13px" }}
+                    >
+                      {product.product} ({product.unit})
+                    </MenuItem>
+                  ))}
+                </Select>
+              </FormControl>
+            </Grid>
 
-                <Grid container spacing={2} alignItems="center">
-                  <Grid size={{ xs: 12, md: 5 }}>
-                    <Typography sx={{ fontSize: "11px", fontWeight: 600, color: "#374151", mb: 0.5 }}>
-                      Material
-                    </Typography>
+            <Grid size={{ xs: 12, md: 4 }}>
+              <Typography sx={labelSx}>Output Quantity</Typography>
+              <input type="hidden" {...register("unit")} />
+              <TextField
+                fullWidth
+                size="small"
+                type="number"
+                placeholder="e.g. 294"
+                slotProps={{
+                  htmlInput: { step: "any" },
+                  input: { endAdornment: <UnitAdornment unit={outputUnit} /> },
+                }}
+                {...register("outputQuantity", {
+                  required: "Output quantity is required",
+                  min: { value: 1, message: "Must be greater than 0" },
+                })}
+                error={Boolean(errors.outputQuantity)}
+                helperText={errors.outputQuantity?.message}
+                sx={{ "& input": { fontSize: "13px" } }}
+              />
+            </Grid>
+
+            <Grid size={{ xs: 12, md: 4 }}>
+              <Typography sx={labelSx}>Remarks</Typography>
+              <TextField
+                fullWidth
+                size="small"
+                placeholder="Record final output after processing."
+                {...register("remarks")}
+                sx={{ "& input": { fontSize: "13px" } }}
+              />
+            </Grid>
+
+            {/* Row 5: Raw Materials & By-products */}
+            <Grid size={{ xs: 12, md: 6 }}>
+              <SubPanel
+                title="Raw Materials Used"
+                subtitle="Optional · e.g. Citric Acid, Starter Culture, Salt. Deducted from Inventory."
+              >
+                <Grid container spacing={1.5}>
+                  <Grid size={{ xs: 12, sm: 6 }}>
+                    <Typography sx={labelSx}>Material</Typography>
                     <FormControl fullWidth size="small">
                       <Select
                         value={watchedMaterialType || ""}
                         onChange={(e) => setValue("materialType", e.target.value)}
                         displayEmpty
-                        sx={{ borderRadius: "6px", fontSize: "13px", bgcolor: "#FFF" }}
+                        sx={{ fontSize: "13px" }}
                       >
-                        <MenuItem value="" sx={{ fontSize: "13px" }}>
-                          <em>Select material (optional)</em>
+                        <MenuItem value="" sx={{ fontSize: "13px", color: "#9CA3AF" }}>
+                          Select material
                         </MenuItem>
                         {rawMaterials.map((m) => (
-                          <MenuItem key={m._id} value={m.material} sx={{ fontSize: "13px" }}>
-                            {m.material} ({m.availableQuantity} {m.unit} available)
+                          <MenuItem key={m._id || m.material} value={m.material} sx={{ fontSize: "13px" }}>
+                            {m.material} · {m.availableQuantity} {m.unit} available
                           </MenuItem>
                         ))}
                       </Select>
                     </FormControl>
                   </Grid>
-
-                  <Grid size={{ xs: 12, md: 4 }}>
-                    <Typography sx={{ fontSize: "11px", fontWeight: 600, color: "#374151", mb: 0.5 }}>
-                      Quantity Used
-                    </Typography>
+                  <Grid size={{ xs: 7, sm: 3.5 }}>
+                    <Typography sx={labelSx}>Quantity</Typography>
                     <TextField
                       fullWidth
                       size="small"
-                      placeholder="—"
                       type="number"
+                      placeholder="0"
                       slotProps={{
                         htmlInput: { step: "any" },
-                        input: {
-                          endAdornment: (
-                            <InputAdornment position="end">
-                              {selectedMaterial?.unit || "-"}
-                            </InputAdornment>
-                          ),
-                        },
+                        input: { endAdornment: <UnitAdornment unit={selectedMaterial?.unit || "-"} /> },
                       }}
                       value={watchedMaterialQty || ""}
                       onChange={(e) => setValue("materialQty", e.target.value)}
-                      sx={{ "& .MuiOutlinedInput-root": { borderRadius: "6px", bgcolor: "#FFF" } }}
+                      sx={{ "& input": { fontSize: "13px" } }}
                     />
                   </Grid>
-
-                  <Grid size={{ xs: 12, md: 3 }} sx={{ pt: { md: 2.8 } }}>
+                  <Grid size={{ xs: 5, sm: 2.5 }} sx={{ display: "flex", alignItems: "flex-end" }}>
                     <Button
-                      variant="outlined"
-                      size="small"
-                      startIcon={<AddIcon />}
+                      startIcon={<AddRoundedIcon />}
                       onClick={handleAddMaterialItem}
                       disabled={!watchedMaterialType || !watchedMaterialQty}
-                      sx={{
-                        textTransform: "none",
-                        fontSize: "12px",
-                        color: "#374151",
-                        borderColor: "#D1D5DB",
-                        bgcolor: "#FFF",
-                        borderRadius: "6px",
-                        height: 38,
-                        width: "100%",
-                      }}
+                      sx={addButtonSx}
                     >
-                      Add material
+                      Add
                     </Button>
                   </Grid>
                 </Grid>
-
                 {materialFields.length > 0 && (
-                  <Stack direction="row" spacing={1} sx={{ mt: 1.5 }} flexWrap="wrap">
+                  <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75, mt: 1.5 }}>
                     {materialFields.map((f, idx) => (
-                      <Chip
+                      <ItemChip
                         key={f.id}
                         label={`${f.material}: ${f.quantity} ${f.unit}`}
-                        onDelete={() => removeMaterial(idx)}
-                        size="small"
-                        sx={{ bgcolor: "#FFF", border: "1px solid #E5E7EB", fontSize: "12px" }}
+                        onRemove={() => removeMaterial(idx)}
                       />
                     ))}
-                  </Stack>
+                  </Box>
                 )}
-
-                <Typography sx={{ fontSize: "11px", color: "#6B7280", mt: 1 }}>
-                  Use the material's inventory unit: Citric Acid / Salt in g or Kg · Starter Culture in g.
-                </Typography>
-              </Box>
-            </Grid>
-
-            {/* Section: Processed Product & By-product Outputs */}
-            <Grid size={{ xs: 12, md: 6 }}>
-              <Typography sx={{ fontSize: "13px", fontWeight: 650, color: "#111827", mb: 1.5 }}>
-                Processed Product
-              </Typography>
-
-              <Box sx={{ mb: 2 }}>
-                <Typography sx={{ fontSize: "12px", fontWeight: 600, color: "#374151", mb: 0.5 }}>
-                  Product Type
-                </Typography>
-                <Stack direction={{ xs: "column", sm: "row" }} spacing={1} alignItems="stretch">
-                  <FormControl fullWidth size="small">
-                    <Select
-                      value={activeProductName}
-                      onChange={(e) => handleProductTypeChange(e.target.value)}
-                      sx={{ borderRadius: "6px", fontSize: "13px", bgcolor: "#FFF" }}
-                    >
-                      {processableProducts.map((product) => (
-                        <MenuItem key={`${product.product}-${product.unit}`} value={product.product} sx={{ fontSize: "13px" }}>
-                          {product.product} ({product.unit})
-                        </MenuItem>
-                      ))}
-                    </Select>
-                  </FormControl>
-                </Stack>
-              </Box>
-
-              <Grid container spacing={2}>
-                <Grid size={{ xs: 7 }}>
-                  <Typography sx={{ fontSize: "12px", fontWeight: 600, color: "#374151", mb: 0.5 }}>
-                    Output Quantity
-                  </Typography>
-                  <TextField
-                    fullWidth
-                    size="small"
-                    type="number"
-                    slotProps={{ htmlInput: { step: "any" } }}
-                    placeholder="294"
-                    {...register("outputQuantity", {
-                      required: "Output quantity is required",
-                      min: { value: 1, message: "Must be greater than 0" },
-                    })}
-                    error={Boolean(errors.outputQuantity)}
-                    helperText={errors.outputQuantity?.message}
-                    sx={{ "& .MuiOutlinedInput-root": { borderRadius: "6px" } }}
-                  />
-                </Grid>
-
-                <Grid size={{ xs: 5 }}>
-                  <input type="hidden" {...register("unit")} />
-                  <LockedField label="Unit" value={selectedProduct?.unit || watchedUnit || "-"} />
-                </Grid>
-              </Grid>
-
-              <Box sx={{ mt: 2 }}>
-                <Typography sx={{ fontSize: "12px", fontWeight: 600, color: "#374151", mb: 0.5 }}>
-                  Remarks
-                </Typography>
-                <TextField
-                  fullWidth
-                  size="small"
-                  placeholder="Record final output after processing."
-                  {...register("remarks")}
-                  sx={{ "& .MuiOutlinedInput-root": { borderRadius: "6px" } }}
-                />
-              </Box>
+              </SubPanel>
             </Grid>
 
             <Grid size={{ xs: 12, md: 6 }}>
-              <Typography sx={{ fontSize: "13px", fontWeight: 650, color: "#111827", mb: 0.5 }}>
-                By-product Outputs
-              </Typography>
-              <Typography sx={{ fontSize: "11px", color: "#6B7280", mb: 1.5 }}>
-                Record additional outputs, such as separated cream.
-              </Typography>
-
-              <Grid container spacing={2}>
-                <Grid size={{ xs: 5 }}>
-                  <Typography sx={{ fontSize: "12px", fontWeight: 600, color: "#374151", mb: 0.5 }}>
-                    By-product
-                  </Typography>
-                  <FormControl fullWidth size="small">
-                    <Select
-                      value={watchedByProductType || ""}
-                      displayEmpty
-                      onChange={(e) => setValue("byProductType", e.target.value)}
-                      sx={{ borderRadius: "6px", fontSize: "13px" }}
-                    >
-                      <MenuItem value="" sx={{ fontSize: "13px" }}>
-                        <em>Select by-product (optional)</em>
-                      </MenuItem>
-                      {BY_PRODUCT_OPTIONS.map((bp) => (
-                        <MenuItem key={bp} value={bp} sx={{ fontSize: "13px" }}>
-                          {bp}
+              <SubPanel
+                title="By-product Outputs"
+                subtitle="Optional · record additional outputs, such as separated cream."
+              >
+                <Grid container spacing={1.5}>
+                  <Grid size={{ xs: 12, sm: 5 }}>
+                    <Typography sx={labelSx}>By-product</Typography>
+                    <FormControl fullWidth size="small">
+                      <Select
+                        value={watchedByProductType || ""}
+                        displayEmpty
+                        onChange={(e) => setValue("byProductType", e.target.value)}
+                        sx={{ fontSize: "13px" }}
+                      >
+                        <MenuItem value="" sx={{ fontSize: "13px", color: "#9CA3AF" }}>
+                          Select by-product
                         </MenuItem>
-                      ))}
-                    </Select>
-                  </FormControl>
-                </Grid>
-
-                <Grid size={{ xs: 3.5 }}>
-                  <Typography sx={{ fontSize: "12px", fontWeight: 600, color: "#374151", mb: 0.5 }}>
-                    Quantity
-                  </Typography>
-                  <TextField
-                    fullWidth
-                    size="small"
-                    type="number"
-                    slotProps={{ htmlInput: { step: "any" } }}
-                    placeholder="6"
-                    value={watchedByProductQty || ""}
-                    onChange={(e) => setValue("byProductQty", e.target.value)}
-                    sx={{ "& .MuiOutlinedInput-root": { borderRadius: "6px" } }}
-                  />
-                </Grid>
-
-                <Grid size={{ xs: 3.5 }}>
-                  <Typography sx={{ fontSize: "12px", fontWeight: 600, color: "#374151", mb: 0.5 }}>
-                    Unit (L / Kg)
-                  </Typography>
-                  <SegmentedToggle
-                    options={["L", "Kg"]}
-                    value={watchedByProductUnit || "L"}
-                    onChange={(val) => setValue("byProductUnit", val)}
-                    fullWidth
-                  />
-                </Grid>
-              </Grid>
-
-              <Box sx={{ mt: 1.5 }}>
-                <Button
-                  size="small"
-                  startIcon={<AddIcon />}
-                  onClick={handleAddByProductItem}
-                  disabled={!watchedByProductQty}
-                  sx={{
-                    textTransform: "none",
-                    fontSize: "12px",
-                    color: "#2D5A43",
-                    fontWeight: 600,
-                  }}
-                >
-                  + Add by-product
-                </Button>
-              </Box>
-
-              {byProductFields.length > 0 && (
-                <Stack direction="row" spacing={1} sx={{ mt: 1 }} flexWrap="wrap">
-                  {byProductFields.map((f, idx) => (
-                    <Chip
-                      key={f.id}
-                      label={`${f.byProduct}: ${f.quantity} ${f.unit}`}
-                      onDelete={() => removeByProduct(idx)}
+                        {BY_PRODUCT_OPTIONS.map((bp) => (
+                          <MenuItem key={bp} value={bp} sx={{ fontSize: "13px" }}>
+                            {bp}
+                          </MenuItem>
+                        ))}
+                      </Select>
+                    </FormControl>
+                  </Grid>
+                  <Grid size={{ xs: 6, sm: 3 }}>
+                    <Typography sx={labelSx}>Quantity</Typography>
+                    <TextField
+                      fullWidth
                       size="small"
-                      sx={{ bgcolor: "#EBF3ED", color: "#2D5A43", fontSize: "12px" }}
+                      type="number"
+                      placeholder="e.g. 6"
+                      slotProps={{ htmlInput: { step: "any" } }}
+                      value={watchedByProductQty || ""}
+                      onChange={(e) => setValue("byProductQty", e.target.value)}
+                      sx={{ "& input": { fontSize: "13px" } }}
                     />
-                  ))}
-                </Stack>
-              )}
+                  </Grid>
+                  <Grid size={{ xs: 6, sm: 4 }}>
+                    <Typography sx={labelSx}>Unit</Typography>
+                    <OptionTiles
+                      options={["L", "Kg"]}
+                      value={watchedByProductUnit || "L"}
+                      onChange={(val) => setValue("byProductUnit", val)}
+                    />
+                  </Grid>
+                  <Grid size={{ xs: 12 }}>
+                    <Button
+                      startIcon={<AddRoundedIcon />}
+                      onClick={handleAddByProductItem}
+                      disabled={!watchedByProductType || !watchedByProductQty}
+                      sx={addButtonSx}
+                    >
+                      Add by-product
+                    </Button>
+                  </Grid>
+                </Grid>
+                {byProductFields.length > 0 && (
+                  <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75, mt: 1.5 }}>
+                    {byProductFields.map((f, idx) => (
+                      <ItemChip
+                        key={f.id}
+                        label={`${f.byProduct}: ${f.quantity} ${f.unit}`}
+                        onRemove={() => removeByProduct(idx)}
+                      />
+                    ))}
+                  </Box>
+                )}
+              </SubPanel>
             </Grid>
           </Grid>
 
-          {/* Form Footer */}
-          <Box
-            sx={{
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              mt: 3,
-              pt: 2,
-              borderTop: "1px solid #F3F4F6",
-            }}
-          >
-            <Typography sx={{ fontSize: "12px", color: "#6B7280" }}>
-              Processing Batch ID will be assigned when saved.
-            </Typography>
-
-            <Button
-              type="submit"
-              variant="contained"
-              disabled={createMutation.isPending}
-              sx={{
-                bgcolor: "#2D5A43",
-                "&:hover": { bgcolor: "#244835" },
-                color: "#FFFFFF",
-                textTransform: "none",
-                fontWeight: 600,
-                fontSize: "13px",
-                px: 3,
-                py: 1,
-                borderRadius: "6px",
-                boxShadow: "none",
-              }}
-            >
-              {createMutation.isPending ? (
-                <CircularProgress size={20} color="inherit" />
-              ) : (
-                "Save Processing Batch"
-              )}
-            </Button>
-          </Box>
+          <FormFooter note="Only quality-tested batches in Raw Milk Storage are listed. Processing ID is assigned when saved.">
+            <SubmitButton pending={createMutation.isPending}>Save Processing Batch</SubmitButton>
+          </FormFooter>
         </form>
       </Paper>
 
       {/* Table Card: Recent Processing Batches */}
-      <Paper
-        elevation={0}
-        sx={{
-          bgcolor: "#FFFFFF",
-          border: "1px solid #E5E7EB",
-          borderRadius: "8px",
-          overflow: "hidden",
-        }}
-      >
-        <Box
-          sx={{
-            px: 3,
-            py: 2,
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            borderBottom: "1px solid #F3F4F6",
-          }}
-        >
-          <Typography sx={{ fontSize: "14px", fontWeight: 700, color: "#111827" }}>
-            Recent Processing Batches
-          </Typography>
-          <Typography sx={{ fontSize: "12px", color: "#6B7280" }}>
-            Latest {batches.length} batches
-          </Typography>
-        </Box>
+      <Paper elevation={0} sx={{ borderRadius: "12px", overflow: "hidden" }}>
+        <TableHeader
+          title="Recent Processing Batches"
+          subtitle={`Latest batches · showing ${visibleBatches.length} of ${filteredBatches.length}`}
+        />
+        <FilterToolbar activeCount={activeFilterCount} onClear={clearFilters}>
+          <SearchBox
+            value={search}
+            placeholder="Search batch / processing ID"
+            onChange={(value) => {
+              setSearch(value);
+              resetPaging();
+            }}
+          />
+          <FilterSelect
+            label="Product"
+            allLabel="All products"
+            options={productNames}
+            value={productFilter}
+            onChange={(value) => {
+              setProductFilter(value);
+              resetPaging();
+            }}
+          />
+          <DateFilter
+            value={dateFilter}
+            onChange={(value) => {
+              setDateFilter(value);
+              resetPaging();
+            }}
+          />
+        </FilterToolbar>
 
         <TableContainer>
           <Table size="small">
             <TableHead>
-              <TableRow sx={{ bgcolor: "#FAFAFA" }}>
-                <TableCell sx={{ fontSize: "12px", fontWeight: 600, color: "#6B7280", py: 1.5 }}>
-                  Date
-                </TableCell>
-                <TableCell sx={{ fontSize: "12px", fontWeight: 600, color: "#6B7280" }}>
-                  processing_id
-                </TableCell>
-                <TableCell sx={{ fontSize: "12px", fontWeight: 600, color: "#6B7280" }}>
-                  Milk Type
-                </TableCell>
-                <TableCell sx={{ fontSize: "12px", fontWeight: 600, color: "#6B7280" }}>
-                  Input Quantity
-                </TableCell>
-                <TableCell sx={{ fontSize: "12px", fontWeight: 600, color: "#6B7280" }}>
-                  Product
-                </TableCell>
-                <TableCell sx={{ fontSize: "12px", fontWeight: 600, color: "#6B7280" }}>
-                  Output Quantity
-                </TableCell>
-                <TableCell sx={{ fontSize: "12px", fontWeight: 600, color: "#6B7280" }}>
-                  Unit
-                </TableCell>
-                <TableCell align="right" sx={{ fontSize: "12px", fontWeight: 600, color: "#6B7280" }}>
-                  Actions
-                </TableCell>
+              <TableRow>
+                <TableCell sx={{ ...headCellSx, pl: 3 }}>Date</TableCell>
+                <TableCell sx={headCellSx}>Processing ID</TableCell>
+                <TableCell sx={headCellSx}>Input Batch</TableCell>
+                <TableCell sx={headCellSx}>Milk Type</TableCell>
+                <TableCell align="right" sx={headCellSx}>Input</TableCell>
+                <TableCell sx={headCellSx}>Product</TableCell>
+                <TableCell align="right" sx={headCellSx}>Output</TableCell>
+                <TableCell align="right" sx={{ ...headCellSx, pr: 3 }}>Actions</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
-              {isLoading ? (
-                <TableRow>
-                  <TableCell colSpan={8} align="center" sx={{ py: 3 }}>
-                    <CircularProgress size={24} />
-                  </TableCell>
-                </TableRow>
-              ) : batches.length === 0 ? (
-                <TableRow>
-                  <TableCell colSpan={8} align="center" sx={{ py: 4, color: "#9CA3AF" }}>
-                    No processing batches recorded yet.
-                  </TableCell>
-                </TableRow>
-              ) : (
-                batches.map((row) => (
-                  <TableRow
-                    key={row.id || row.processingId}
-                    hover
-                    sx={{ "&:last-child td, &:last-child th": { border: 0 } }}
-                  >
-                    <TableCell sx={{ fontSize: "13px", color: "#1F2937" }}>
-                      {formatDisplayDate(row.date)}
-                    </TableCell>
-                    <TableCell sx={{ fontSize: "13px", fontWeight: 500, color: "#1F2937" }}>
+              <TableStateRow
+                colSpan={8}
+                loading={isLoading}
+                empty={visibleBatches.length === 0}
+                message={
+                  batches.length === 0
+                    ? "No processing batches recorded yet."
+                    : "No processing batches match your filters."
+                }
+              />
+              {!isLoading &&
+                visibleBatches.map((row) => (
+                  <TableRow key={getRowId(row)} hover>
+                    <TableCell sx={{ ...bodyCellSx, pl: 3 }}>{formatDisplayDate(row.date)}</TableCell>
+                    <TableCell sx={{ ...bodyCellSx, fontWeight: 700, letterSpacing: "0.03em" }}>
                       {row.processingId}
                     </TableCell>
-                    <TableCell sx={{ fontSize: "13px", color: "#4B5563" }}>
-                      {row.milkType}
+                    <TableCell sx={{ ...bodyCellSx, color: "#475569" }}>{row.inputBatchId || "-"}</TableCell>
+                    <TableCell sx={bodyCellSx}>
+                      <MilkTypeLabel type={row.milkType} />
                     </TableCell>
-                    <TableCell sx={{ fontSize: "13px", color: "#1F2937" }}>
-                      {row.inputQuantity} L
+                    <TableCell align="right" sx={bodyCellSx}>
+                      {fmtQty(row.inputQuantity, "L")}
                     </TableCell>
-                    <TableCell sx={{ fontSize: "13px", fontWeight: 600, color: "#1F2937" }}>
-                      {row.product}
+                    <TableCell sx={bodyCellSx}>
+                      <StatusPill label={row.product || "-"} tone="blue" />
                     </TableCell>
-                    <TableCell sx={{ fontSize: "13px", fontWeight: 600, color: "#1F2937" }}>
-                      {row.outputQuantity}
+                    <TableCell align="right" sx={{ ...bodyCellSx, fontWeight: 700 }}>
+                      {fmtQty(row.outputQuantity, row.unit)}
                     </TableCell>
-                    <TableCell sx={{ fontSize: "13px", color: "#4B5563" }}>
-                      {row.unit}
-                    </TableCell>
-                    <TableCell align="right">
-                      <Tooltip title="View Details">
-                        <IconButton
-                          size="small"
-                          onClick={() => setSelectedRecord(row)}
-                          sx={{ color: "#6B7280", "&:hover": { color: "#2D5A43" } }}
-                        >
-                          <VisibilityOutlinedIcon fontSize="small" />
-                        </IconButton>
-                      </Tooltip>
-                      {canDeleteProcessingBatches && (
-                        <Tooltip title="Delete">
-                          <IconButton
-                            size="small"
-                            onClick={() => setDeleteTargetId(row.id || row.processingId)}
-                            sx={{ color: "#9CA3AF", "&:hover": { color: "#DC2626" } }}
-                          >
-                            <DeleteOutlineOutlinedIcon fontSize="small" />
-                          </IconButton>
-                        </Tooltip>
-                      )}
+                    <TableCell align="right" sx={{ ...bodyCellSx, pr: 3 }}>
+                      <RowActions
+                        onView={() => setSelectedRecord(row)}
+                        onDelete={canDeleteProcessingBatches ? () => setDeleteTarget(row) : undefined}
+                      />
                     </TableCell>
                   </TableRow>
-                ))
-              )}
+                ))}
             </TableBody>
           </Table>
         </TableContainer>
 
-        <Box sx={{ px: 3, py: 1.5, borderTop: "1px solid #F3F4F6" }}>
-          <Typography sx={{ fontSize: "11px", color: "#9CA3AF" }}>
+        <LoadMore
+          remaining={filteredBatches.length - visibleBatches.length}
+          onClick={() => setVisibleCount((c) => c + PAGE_SIZE)}
+          label="Load more batches"
+        />
+
+        <Box sx={{ px: 3, pb: 1.5, pt: filteredBatches.length > visibleBatches.length ? 0 : 2 }}>
+          <Typography sx={{ fontSize: "12px", color: BRAND.muted }}>
             Input milk in litres · Liquid Milk output in L · Dairy product output in Kg.
           </Typography>
         </Box>
       </Paper>
 
       {/* Details Modal */}
-      <RecordDetailsDialog
-        open={Boolean(selectedRecord)}
-        onClose={() => setSelectedRecord(null)}
-        title="Processing Batch Details"
-        data={selectedRecord}
-      />
+      {selectedRecord && (
+        <DetailDialogShell
+          open
+          onClose={() => setSelectedRecord(null)}
+          title="Processing Batch Details"
+          icon={<FactoryOutlinedIcon />}
+        >
+          <Box sx={{ display: "flex", gap: 1.5, flexDirection: { xs: "column", sm: "row" } }}>
+            <StatTile label="Product" value={selectedRecord.product || "-"} />
+            <StatTile label="Input" value={fmtQty(selectedRecord.inputQuantity, "L")} />
+            <StatTile
+              label="Output"
+              value={fmtQty(selectedRecord.outputQuantity, selectedRecord.unit)}
+              highlight
+            />
+          </Box>
+          <InfoGrid
+            items={[
+              { label: "Processing ID", value: selectedRecord.processingId || "-" },
+              { label: "Input Batch ID", value: selectedRecord.inputBatchId || "-" },
+              { label: "Milk Type", value: <MilkTypeLabel type={selectedRecord.milkType} /> },
+              { label: "Processing Date", value: formatDisplayDate(selectedRecord.date) },
+              { label: "Processing Time", value: formatDisplayTime(selectedRecord.time) },
+            ]}
+          />
+          {[
+            { label: "Materials Used", items: selectedRecord.materialsUsed },
+            { label: "By-products", items: selectedRecord.byProducts },
+          ].map(({ label, items }) => (
+            <Box key={label} sx={{ p: 1.75, border: `1px solid ${BRAND.border}`, borderRadius: "10px" }}>
+              <FieldLabel>{label}</FieldLabel>
+              {Array.isArray(items) && items.length > 0 ? (
+                <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75 }}>
+                  {items.map((item, i) => (
+                    <ItemChip key={i} label={`${itemName(item)}: ${itemQty(item)}`} />
+                  ))}
+                </Box>
+              ) : (
+                <Typography sx={{ fontSize: "13px", color: BRAND.muted }}>None</Typography>
+              )}
+            </Box>
+          ))}
+          {selectedRecord.remarks && <NoteBox>{selectedRecord.remarks}</NoteBox>}
+        </DetailDialogShell>
+      )}
 
       {/* Delete Confirmation */}
       {canDeleteProcessingBatches && (
         <DeleteConfirmDialog
-          open={Boolean(deleteTargetId)}
-          onClose={() => setDeleteTargetId(null)}
-          onConfirm={() => deleteMutation.mutate(deleteTargetId)}
+          open={Boolean(deleteTarget)}
+          onClose={() => setDeleteTarget(null)}
+          onConfirm={() => deleteMutation.mutate(getRowId(deleteTarget))}
           loading={deleteMutation.isPending}
+          details={
+            deleteTarget && [
+              { label: "Processing ID", value: deleteTarget.processingId },
+              { label: "Date", value: formatDisplayDate(deleteTarget.date) },
+              { label: "Input batch", value: deleteTarget.inputBatchId || "-" },
+              {
+                label: "Product · Output",
+                value: `${deleteTarget.product || "-"} · ${fmtQty(deleteTarget.outputQuantity, deleteTarget.unit)}`,
+              },
+            ]
+          }
         />
       )}
 
-      {/* Feedback Snackbar */}
       <Snackbar
         open={snackbar.open}
         autoHideDuration={4000}
@@ -878,7 +959,7 @@ export default function MilkProcessing() {
           severity={snackbar.severity}
           variant="filled"
           onClose={() => setSnackbar({ ...snackbar, open: false })}
-          sx={{ borderRadius: "6px" }}
+          sx={{ borderRadius: "8px" }}
         >
           {snackbar.message}
         </Alert>

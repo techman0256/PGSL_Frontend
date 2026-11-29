@@ -4,7 +4,7 @@ import { AdapterDayjs } from "@mui/x-date-pickers/AdapterDayjs";
 import dayjs from "dayjs";
 import { Controller } from "react-hook-form";
 
-export default function FormTimePicker({ control, name, rules }) {
+export default function FormTimePicker({ control, name, rules, size = "small" }) {
   return (
     <LocalizationProvider dateAdapter={AdapterDayjs}>
       <Controller
@@ -19,32 +19,32 @@ export default function FormTimePicker({ control, name, rules }) {
             slotProps={{
               textField: {
                 fullWidth: true,
-                size: "small",
+                size,
                 error: Boolean(fieldState.error),
                 helperText: fieldState.error?.message,
                 sx: {
                   "& .MuiOutlinedInput-root": {
-                    borderRadius: "6px",
+                    borderRadius: "8px",
                     bgcolor: "#FFF",
                     "&.Mui-focused .MuiOutlinedInput-notchedOutline": {
-                      borderColor: "#2D5A43",
+                      borderColor: "#2563EB",
                     },
                   },
-                  "& .MuiInputLabel-root.Mui-focused": { color: "#2D5A43" },
+                  "& .MuiInputLabel-root.Mui-focused": { color: "#2563EB" },
                 },
               },
               desktopPaper: {
                 sx: {
                   border: "1px solid #D1D5DB",
                   borderRadius: "10px",
-                  "& .MuiClock-pin, & .MuiClockPointer-root": { bgcolor: "#2D5A43 !important" },
-                  "& .MuiClockPointer-thumb": { borderColor: "#2D5A43 !important" },
+                  "& .MuiClock-pin, & .MuiClockPointer-root": { bgcolor: "#2563EB !important" },
+                  "& .MuiClockPointer-thumb": { borderColor: "#2563EB !important" },
                   "& .MuiClockNumber-root.Mui-selected": {
                     color: "#FFF !important",
-                    bgcolor: "#2D5A43 !important",
+                    bgcolor: "#2563EB !important",
                   },
                   "& .MuiClockNumber-root:not(.Mui-selected):hover": {
-                    bgcolor: "#E8F0EB",
+                    bgcolor: "#EFF6FF",
                   },
                 },
               },
@@ -52,18 +52,18 @@ export default function FormTimePicker({ control, name, rules }) {
                 sx: {
                   "&.Mui-selected": {
                     color: "#FFF !important",
-                    bgcolor: "#2D5A43 !important",
+                    bgcolor: "#2563EB !important",
                   },
-                  "&:hover": { bgcolor: "#E8F0EB" },
+                  "&:hover": { bgcolor: "#EFF6FF" },
                 },
               },
               actionBar: {
                 sx: {
                   "& .MuiButton-root": {
-                    color: "#2D5A43",
+                    color: "#2563EB",
                     fontWeight: 700,
-                    borderRadius: "6px",
-                    "&:hover": { bgcolor: "#E8F0EB" },
+                    borderRadius: "8px",
+                    "&:hover": { bgcolor: "#EFF6FF" },
                   },
                 },
               },

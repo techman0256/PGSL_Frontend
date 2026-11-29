@@ -104,17 +104,17 @@ function TraceFlowNode({ data }) {
       <Handle type="target" position={Position.Left} style={{ background: nodeColor[node.type] }} />
       <CardContent sx={{ p: "12px !important" }}>
         <Stack direction="row" justifyContent="space-between" alignItems="center" gap={1}>
-          <Typography sx={{ fontSize: 11, color: "#6B7280", fontWeight: 700 }}>
+          <Typography sx={{ fontSize: 12, color: "#6B7280", fontWeight: 700 }}>
             {nodeLabel[node.type] || node.label}
           </Typography>
           <Chip
             size="small"
             label={node.type === "byProduct" ? "Child" : node.status}
-            sx={{ height: 19, fontSize: 10, textTransform: "capitalize" }}
+            sx={{ height: 22, fontSize: 11.5, fontWeight: 600, textTransform: "capitalize" }}
           />
         </Stack>
         <Typography sx={{ mt: 0.8, fontWeight: 700, fontSize: 13 }}>{title}</Typography>
-        <Typography sx={{ mt: 0.5, fontSize: 11, color: "#6B7280" }}>{detail}</Typography>
+        <Typography sx={{ mt: 0.5, fontSize: 12, color: "#6B7280" }}>{detail}</Typography>
       </CardContent>
       <Handle type="source" position={Position.Right} style={{ background: nodeColor[node.type] }} />
     </Card>
@@ -172,7 +172,7 @@ function buildFlow(trace) {
       label: quantity ? `${formatNumber(quantity)} L` : undefined,
       markerEnd: { type: MarkerType.ArrowClosed, color: "#94A3B8" },
       style: { stroke: "#94A3B8", strokeWidth: 1.5 },
-      labelStyle: { fontSize: 10, fill: "#64748B" },
+      labelStyle: { fontSize: 12, fill: "#64748B" },
       labelBgStyle: { fill: "#FFFFFF" },
     });
   };
@@ -306,7 +306,7 @@ export default function BatchTraceability() {
                 ["Processed", `${formatNumber(trace.summary.inputQuantity)} L`],
               ].map(([label, value]) => (
                 <Grid item xs={6} md={3} key={label}>
-                  <Typography sx={{ fontSize: 11, color: "#6B7280" }}>{label}</Typography>
+                  <Typography sx={{ fontSize: 12, color: "#6B7280" }}>{label}</Typography>
                   <Typography sx={{ fontWeight: 700, fontSize: 16 }}>{value}</Typography>
                 </Grid>
               ))}
@@ -322,7 +322,7 @@ export default function BatchTraceability() {
                 </Typography>
               </Box>
               <Stack direction="row" spacing={1.5} alignItems="center">
-                <Typography sx={{ display: { xs: "none", md: "block" }, fontSize: 11, color: "#6B7280" }}>
+                <Typography sx={{ display: { xs: "none", md: "block" }, fontSize: 12, color: "#6B7280" }}>
                   {flow.nodes.length} nodes · {flow.edges.length} connections
                 </Typography>
                 <Button
@@ -330,7 +330,7 @@ export default function BatchTraceability() {
                   variant="outlined"
                   startIcon={<OpenInFullIcon sx={{ fontSize: 16 }} />}
                   onClick={() => setGraphDialogOpen(true)}
-                  sx={{ textTransform: "none", fontSize: 12, borderRadius: "6px" }}
+                  sx={{ textTransform: "none", fontSize: 12, borderRadius: "8px" }}
                 >
                   Open larger view
                 </Button>

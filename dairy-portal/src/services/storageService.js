@@ -1,5 +1,6 @@
 import api from "../api/axios";
 import endpoints from "../api/endpoints";
+import { normalizeMilkType } from "../utils/milkType";
 
 export const siloCapacities = {
   "Silo 01": 5000,
@@ -13,7 +14,7 @@ const normalizeStorageRecord = (record) => ({
   id: record._id || record.id,
   storageRecordId: record.storageRecordId || record.recordId,
   batchId: record.batchId || record.milkBatchId?.milkBatchId,
-  milkType: record.milkType || record.milkBatchId?.milkType,
+  milkType: normalizeMilkType(record.milkType || record.milkBatchId?.milkType),
   temperature: Number(record.storageTemperature ?? record.temperature),
   date: record.storageDate || record.date,
   time: record.storageTime || record.time,
@@ -25,7 +26,7 @@ export const getAvailableBatchesForStorage = async () => {
   return (data?.batches ?? data).map((batch) => ({
     ...batch,
     batchId: batch.batchId || batch.milkBatchId,
-    milkType: batch.milkType,
+    milkType: normalizeMilkType(batch.milkType),
   }));
 };
 

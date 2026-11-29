@@ -1,5 +1,6 @@
 
 import { useState } from 'react'
+import LocalDrinkIcon from '@mui/icons-material/LocalDrink'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 
 import {
@@ -75,23 +76,43 @@ function Login() {
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        backgroundColor: '#f4f7fb',
+        background: 'radial-gradient(1200px 600px at 10% -10%, #DCEBE1 0%, transparent 60%), radial-gradient(900px 500px at 110% 110%, #F6E7BC 0%, transparent 55%), #F4F6F5',
+        padding: 2,
       }}
     >
       <Box
         sx={{
-          width: 400,
-          padding: 4,
+          width: '100%',
+          maxWidth: 420,
+          padding: { xs: 3, sm: 5 },
           backgroundColor: 'white',
-          borderRadius: 3,
-          boxShadow: '0 8px 30px rgba(0,0,0,0.08)',
+          borderRadius: 4,
+          border: '1px solid #E5E7EB',
+          boxShadow: '0 20px 50px rgba(16, 24, 40, 0.10), 0 2px 6px rgba(16, 24, 40, 0.04)',
         }}
       >
+        <Box
+          sx={{
+            width: 56,
+            height: 56,
+            mx: 'auto',
+            mb: 2,
+            borderRadius: '16px',
+            background: 'linear-gradient(135deg, #3F7A5A 0%, #1F4030 100%)',
+            color: '#FFFFFF',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            boxShadow: '0 10px 24px rgba(45, 90, 67, 0.30)',
+          }}
+        >
+          <LocalDrinkIcon sx={{ fontSize: 30 }} />
+        </Box>
         <Typography
           variant="h4"
           fontWeight="bold"
           textAlign="center"
-          color="#123B6D"
+          color="#2D5A43"
           gutterBottom
         >
           PGSL
@@ -199,10 +220,13 @@ function Login() {
             size="large"
             disabled={loading}
             sx={{
+              py: 1.4,
+              fontSize: '15px',
+              borderRadius: '10px',
               mt: 2,
-              backgroundColor: '#123B6D',
+              backgroundColor: '#2D5A43',
               '&:hover': {
-                backgroundColor: '#0D2D52',
+                backgroundColor: '#1F4030',
               },
             }}
           >
@@ -219,7 +243,7 @@ function Login() {
   <Link
     to="/signup"
     style={{
-      color: '#123B6D',
+      color: '#2D5A43',
       fontWeight: 'bold',
       textDecoration: 'none',
     }}

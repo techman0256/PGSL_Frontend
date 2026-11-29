@@ -24,13 +24,13 @@ export default function FormDateTimePicker({ control, name, rules }) {
                 helperText: fieldState.error?.message,
                 sx: {
                   "& .MuiOutlinedInput-root": {
-                    borderRadius: "6px",
+                    borderRadius: "8px",
                     bgcolor: "#FFF",
                     "&.Mui-focused .MuiOutlinedInput-notchedOutline": {
-                      borderColor: "#2D5A43",
+                      borderColor: "#2563EB",
                     },
                   },
-                  "& .MuiInputLabel-root.Mui-focused": { color: "#2D5A43" },
+                  "& .MuiInputLabel-root.Mui-focused": { color: "#2563EB" },
                 },
               },
               desktopPaper: {
@@ -38,29 +38,29 @@ export default function FormDateTimePicker({ control, name, rules }) {
                   border: "1px solid #D1D5DB",
                   borderRadius: "10px",
                   "& .MuiPickersDay-root.Mui-selected": {
-                    bgcolor: "#2D5A43 !important",
-                    "&:hover": { bgcolor: "#234735 !important" },
+                    bgcolor: "#2563EB !important",
+                    "&:hover": { bgcolor: "#1D4ED8 !important" },
                   },
                   "& .MuiPickersDay-root:not(.Mui-selected):hover": {
-                    bgcolor: "#E8F0EB",
+                    bgcolor: "#EFF6FF",
                   },
-                  "& .MuiClock-pin, & .MuiClockPointer-root": { bgcolor: "#2D5A43 !important" },
-                  "& .MuiClockPointer-thumb": { borderColor: "#2D5A43 !important" },
+                  "& .MuiClock-pin, & .MuiClockPointer-root": { bgcolor: "#2563EB !important" },
+                  "& .MuiClockPointer-thumb": { borderColor: "#2563EB !important" },
                   "& .MuiClockNumber-root.Mui-selected": {
                     color: "#FFF !important",
-                    bgcolor: "#2D5A43 !important",
+                    bgcolor: "#2563EB !important",
                   },
                   "& .MuiClockNumber-root:not(.Mui-selected):hover": {
-                    bgcolor: "#E8F0EB",
+                    bgcolor: "#EFF6FF",
                   },
                 },
               },
               day: {
                 sx: {
                   "&.Mui-selected, &.Mui-selected:hover": {
-                    bgcolor: "#2D5A43 !important",
+                    bgcolor: "#2563EB !important",
                     color: "#FFF",
-                    "&:hover": { bgcolor: "#234735 !important" },
+                    "&:hover": { bgcolor: "#1D4ED8 !important" },
                   },
                 },
               },
@@ -68,18 +68,18 @@ export default function FormDateTimePicker({ control, name, rules }) {
                 sx: {
                   "&.Mui-selected": {
                     color: "#FFF !important",
-                    bgcolor: "#2D5A43 !important",
+                    bgcolor: "#2563EB !important",
                   },
-                  "&:hover": { bgcolor: "#E8F0EB" },
+                  "&:hover": { bgcolor: "#EFF6FF" },
                 },
               },
               actionBar: {
                 sx: {
                   "& .MuiButton-root": {
-                    color: "#2D5A43",
+                    color: "#2563EB",
                     fontWeight: 700,
-                    borderRadius: "6px",
-                    "&:hover": { bgcolor: "#E8F0EB" },
+                    borderRadius: "8px",
+                    "&:hover": { bgcolor: "#EFF6FF" },
                   },
                 },
               },
