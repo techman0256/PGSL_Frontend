@@ -6,8 +6,6 @@ import { Link, useLocation, useNavigate } from 'react-router-dom'
 import {
   Box,
   Button,
-  Checkbox,
-  FormControlLabel,
   TextField,
   Typography,
   Alert,
@@ -207,12 +205,6 @@ function Login() {
             }}
           />
 
-          <FormControlLabel
-            control={<Checkbox />}
-            label="Remember me"
-            sx={{ mt: 1 }}
-          />
-
           <Button
             fullWidth
             type="submit"
@@ -223,7 +215,7 @@ function Login() {
               py: 1.4,
               fontSize: '15px',
               borderRadius: '10px',
-              mt: 2,
+              mt: 3,
               backgroundColor: '#2D5A43',
               '&:hover': {
                 backgroundColor: '#1F4030',

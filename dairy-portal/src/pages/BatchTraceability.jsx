@@ -1,19 +1,19 @@
-import { useState, useEffect, useRef, useMemo } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
 import {
   Alert,
+  Autocomplete,
   Box,
   Button,
-  Card,
-  CardContent,
-  Chip,
+  ButtonBase,
   CircularProgress,
   Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
-  Grid,
+  Divider,
+  IconButton,
+  InputAdornment,
+  LinearProgress,
   Paper,
-  Stack,
   Table,
   TableBody,
   TableCell,
@@ -23,10 +23,6 @@ import {
   TextField,
   Typography,
 } from "@mui/material";
-import SearchIcon from "@mui/icons-material/Search";
-import AccountTreeOutlinedIcon from "@mui/icons-material/AccountTreeOutlined";
-import CloseIcon from "@mui/icons-material/Close";
-import OpenInFullIcon from "@mui/icons-material/OpenInFull";
 import {
   Background,
   Controls,
@@ -37,398 +33,842 @@ import {
   ReactFlow,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
-import { useQuery } from "@tanstack/react-query";
+
+import AccountTreeOutlinedIcon from "@mui/icons-material/AccountTreeOutlined";
+import SearchRoundedIcon from "@mui/icons-material/SearchRounded";
+import OpenInFullRoundedIcon from "@mui/icons-material/OpenInFullRounded";
+import CloseRoundedIcon from "@mui/icons-material/CloseRounded";
+import CheckRoundedIcon from "@mui/icons-material/CheckRounded";
+import LocalDrinkOutlinedIcon from "@mui/icons-material/LocalDrinkOutlined";
+import ScienceOutlinedIcon from "@mui/icons-material/ScienceOutlined";
+import WarehouseOutlinedIcon from "@mui/icons-material/WarehouseOutlined";
+import FactoryOutlinedIcon from "@mui/icons-material/FactoryOutlined";
+import Inventory2OutlinedIcon from "@mui/icons-material/Inventory2Outlined";
+import LayersOutlinedIcon from "@mui/icons-material/LayersOutlined";
+import LocalShippingOutlinedIcon from "@mui/icons-material/LocalShippingOutlined";
+
+import { BRAND, headCellSx, bodyCellSx } from "../components/common/uiTokens";
+import {
+  PageHeader,
+  CardHeader,
+  TableHeader,
+  FilterToolbar,
+  FilterSelect,
+  StatusPill,
+  MilkTypeDot,
+  StatTile,
+  InfoGrid,
+  DetailDialogShell,
+  RowActions,
+} from "../components/common/DetailDialogParts";
 import { getBatchTraceability } from "../services/traceabilityService";
+import { getReceptions } from "../services/receptionService";
 import { getErrorMessage } from "../utils/errorMessage";
+import { formatDisplayDate, formatDisplayDateTime } from "../utils/dateTime";
+import { normalizeMilkType } from "../utils/milkType";
 
-const formatNumber = (value) => Number(value || 0).toLocaleString();
+/* ---------- Stage metadata ---------- */
 
-const nodeColor = {
-  milkReception: "#2D5A43",
-  qualityTest: "#2563EB",
-  storage: "#7C3AED",
-  processing: "#B45309",
-  finishedProduct: "#0F766E",
-  byProduct: "#9333EA",
-  dispatch: "#C2410C",
+const TYPE_META = {
+  milkReception: { label: "Reception", Icon: LocalDrinkOutlinedIcon, color: "#2563EB", bg: "#DBEAFE", column: 0 },
+  qualityTest: { label: "Quality test", Icon: ScienceOutlinedIcon, color: "#0D9488", bg: "#CCFBF1", column: 1 },
+  storage: { label: "Storage", Icon: WarehouseOutlinedIcon, color: "#7C3AED", bg: "#EDE9FE", column: 2 },
+  processing: { label: "Processing", Icon: FactoryOutlinedIcon, color: "#B45309", bg: "#FEF3C7", column: 3 },
+  finishedProduct: { label: "Finished product", Icon: Inventory2OutlinedIcon, color: "#15803D", bg: "#DCFCE7", column: 4 },
+  byProduct: { label: "By-product", Icon: LayersOutlinedIcon, color: "#9333EA", bg: "#F3E8FF", column: 4 },
+  dispatch: { label: "Dispatch", Icon: LocalShippingOutlinedIcon, color: "#C2410C", bg: "#FFEDD5", column: 5 },
+};
+const FALLBACK_META = { label: "Stage", Icon: AccountTreeOutlinedIcon, color: "#64748B", bg: "#F1F5F9", column: 6 };
+const metaFor = (type) => TYPE_META[type] || FALLBACK_META;
+
+// The journey strip covers the plant stages up to processing.
+const JOURNEY = [
+  { key: "reception", label: "Reception", types: ["milkReception"], meta: TYPE_META.milkReception },
+  { key: "quality", label: "Quality test", types: ["qualityTest"], meta: TYPE_META.qualityTest },
+  { key: "storage", label: "Storage", types: ["storage"], meta: TYPE_META.storage },
+  { key: "processing", label: "Processing", types: ["processing"], meta: TYPE_META.processing },
+];
+
+const COL_WIDTH = 300;
+const ROW_HEIGHT = 128;
+const NODE_WIDTH = 240;
+
+/* ---------- Formatting helpers ---------- */
+
+const fmtNum = (value) => {
+  const n = Number(value);
+  return Number.isFinite(n) ? n.toLocaleString() : "-";
+};
+const fmtQty = (value, unit = "L") => (value == null ? "-" : `${fmtNum(value)} ${unit || ""}`.trim());
+
+const statusTone = (status) => {
+  const s = String(status || "").toLowerCase();
+  if (["completed", "complete", "done", "passed", "dispatched"].includes(s)) return "green";
+  if (["available", "in stock", "active", "stored"].includes(s)) return "blue";
+  if (["partial", "partially processed", "pending", "in progress", "low stock"].includes(s)) return "amber";
+  if (["failed", "rejected"].includes(s)) return "red";
+  return "slate";
+};
+const statusLabel = (node) => {
+  if (node.type === "byProduct" && !node.status) return "By-product";
+  const s = String(node.status || "");
+  return s ? s.charAt(0).toUpperCase() + s.slice(1) : "-";
 };
 
-const nodeLabel = {
-  milkReception: "Reception",
-  qualityTest: "Quality test",
-  storage: "Storage",
-  processing: "Processing",
-  finishedProduct: "Finished product",
-  byProduct: "By-product",
-  dispatch: "Dispatch",
-};
+/** Title + supporting lines shown on a graph node and in the stage table. */
+function nodeText(node) {
+  switch (node.type) {
+    case "milkReception":
+      return {
+        title: node.batchId,
+        lines: [`${normalizeMilkType(node.milkType) || "Milk"} · ${fmtQty(node.quantity, node.unit)}`],
+      };
+    case "qualityTest":
+      return { title: `Fat ${node.fat}% · SNF ${node.snf}%`, lines: [`Temperature ${node.temperature} °C`] };
+    case "storage":
+      return { title: node.siloNumber || "Silo", lines: [`${fmtQty(node.quantity, "L")} stored`] };
+    case "processing":
+      return {
+        title: node.product || "Processed product",
+        lines: [
+          node.batchId,
+          `${fmtQty(node.inputQuantity, "L")} → ${fmtQty(node.outputQuantity, node.unit)}`,
+        ].filter(Boolean),
+      };
+    case "dispatch":
+      return {
+        title: node.dispatchId,
+        lines: [node.customer, `${fmtQty(node.quantity, node.unit)} · ${node.channel || "-"}`].filter(Boolean),
+      };
+    default:
+      return {
+        title: node.product || node.label,
+        lines: [
+          fmtQty(node.quantity, node.unit),
+          node.status === "depleted" ? "No inventory remaining" : node.isByProduct ? "Child output" : "In inventory",
+        ],
+      };
+  }
+}
 
-function TraceFlowNode({ data }) {
+const nodeQuantity = (node) =>
+  node.quantity != null
+    ? fmtQty(node.quantity, node.unit || "L")
+    : node.inputQuantity != null
+      ? `${fmtQty(node.inputQuantity, "L")} in`
+      : "-";
+
+/** Label / value rows for the node details dialog. Missing fields are skipped. */
+function nodeDetails(node) {
+  const rows = [
+    ["Batch ID", node.batchId],
+    ["Dispatch ID", node.dispatchId],
+    ["Product", node.product],
+    ["Milk Type", node.milkType && normalizeMilkType(node.milkType)],
+    ["Silo", node.siloNumber],
+    ["Fat", node.fat != null && `${node.fat}%`],
+    ["SNF", node.snf != null && `${node.snf}%`],
+    ["Temperature", node.temperature != null && `${node.temperature} °C`],
+    ["Input Quantity", node.inputQuantity != null && fmtQty(node.inputQuantity, "L")],
+    ["Output Quantity", node.outputQuantity != null && fmtQty(node.outputQuantity, node.unit)],
+    ["Quantity", node.quantity != null && fmtQty(node.quantity, node.unit || "L")],
+    ["Customer", node.customer],
+    ["Channel", node.channel],
+    ["Received", node.receivedAt && formatDisplayDateTime(node.receivedAt)],
+    ["Date", (node.date || node.testDate || node.processingDate || node.storageDate) &&
+      formatDisplayDate(node.date || node.testDate || node.processingDate || node.storageDate)],
+    ["Dispatch Date", node.dispatchDate && formatDisplayDate(node.dispatchDate)],
+  ];
+  return rows.filter(([, value]) => value).map(([label, value]) => ({ label, value }));
+}
+
+/* ---------- Graph layout ---------- */
+
+function buildFlow(trace) {
+  const { nodes, edges } = trace;
+  const byId = new Map(nodes.map((node) => [node.id, node]));
+  const root = nodes.find((node) => node.type === "milkReception");
+  const quality = nodes.find((node) => node.type === "qualityTest");
+  const storage = nodes.find((node) => node.type === "storage");
+
+  // Edges: the reception → quality → storage chain is drawn explicitly; the API's own
+  // edges cover everything after it. Duplicates and the reception → storage shortcut are dropped.
+  const graphEdges = [];
+  const seen = new Set();
+  const addEdge = (from, to, relationship, quantity) => {
+    const key = `${from}->${to}`;
+    if (!byId.has(from) || !byId.has(to) || seen.has(key)) return;
+    seen.add(key);
+    graphEdges.push({
+      id: `trace-${key}`,
+      source: from,
+      target: to,
+      type: "smoothstep",
+      pathOptions: { borderRadius: 14 },
+      animated: relationship === "processed",
+      label: quantity ? `${fmtNum(quantity)} L` : undefined,
+      markerEnd: { type: MarkerType.ArrowClosed, color: "#94A3B8", width: 16, height: 16 },
+      style: { stroke: "#94A3B8", strokeWidth: 1.5 },
+      labelStyle: { fontSize: 11, fontWeight: 600, fill: "#334155" },
+      labelBgStyle: { fill: "#FFFFFF", stroke: "#E2E8F0" },
+      labelBgPadding: [6, 3],
+      labelBgBorderRadius: 999,
+    });
+  };
+
+  const chain = [root, quality, storage].filter(Boolean);
+  chain.forEach((stage, i) => i > 0 && addEdge(chain[i - 1].id, stage.id, "stage-transition"));
+  edges
+    .filter((edge) => !(root && storage && edge.from === root.id && edge.to === storage.id))
+    .forEach((edge) => addEdge(edge.from, edge.to, edge.relationship, edge.quantity));
+
+  // Tidy-tree layout: columns by stage, rows by leaf order so sibling branches never overlap.
+  const children = new Map();
+  const hasParent = new Set();
+  graphEdges.forEach(({ source, target }) => {
+    if (!children.has(source)) children.set(source, []);
+    children.get(source).push(target);
+    hasParent.add(target);
+  });
+
+  const positions = new Map();
+  const visiting = new Set();
+  let nextRow = 0;
+  const place = (id, depth) => {
+    visiting.add(id);
+    const kids = (children.get(id) || []).filter((kid) => !positions.has(kid) && !visiting.has(kid));
+    let y;
+    if (kids.length === 0) {
+      y = nextRow * ROW_HEIGHT;
+      nextRow += 1;
+    } else {
+      // A sibling's subtree may already have placed a shared child; reuse that position.
+      const ys = kids.map((kid) => (positions.has(kid) ? positions.get(kid).y : place(kid, depth + 1)));
+      y = (Math.min(...ys) + Math.max(...ys)) / 2;
+    }
+    const column = TYPE_META[byId.get(id)?.type]?.column ?? depth;
+    positions.set(id, { x: column * COL_WIDTH, y });
+    visiting.delete(id);
+    return y;
+  };
+
+  const starts = [
+    ...(root ? [root] : []),
+    ...nodes.filter((node) => node !== root && !hasParent.has(node.id)),
+  ];
+  starts.forEach((node) => !positions.has(node.id) && place(node.id, 0));
+  nodes.forEach((node) => !positions.has(node.id) && place(node.id, metaFor(node.type).column));
+
+  return {
+    nodes: nodes.map((node) => ({
+      id: node.id,
+      type: "traceNode",
+      position: positions.get(node.id),
+      data: { node },
+    })),
+    edges: graphEdges,
+  };
+}
+
+/* ---------- Graph pieces ---------- */
+
+const hiddenHandle = { opacity: 0, width: 6, height: 6, border: "none" };
+
+function TraceFlowNode({ data, selected }) {
   const { node } = data;
-  const title = node.type === "milkReception"
-    ? node.batchId
-    : node.type === "qualityTest"
-      ? `Fat ${node.fat}% · SNF ${node.snf}%`
-      : node.type === "storage"
-        ? `${node.siloNumber} · ${formatNumber(node.quantity)} L`
-        : node.type === "processing"
-          ? `${node.product || "Processed product"} · ${node.batchId}`
-          : node.type === "dispatch"
-            ? `${node.dispatchId} · ${node.customer}`
-            : `${node.product} · ${formatNumber(node.quantity)} ${node.unit}`;
-  const detail = node.type === "processing"
-    ? `Input ${formatNumber(node.inputQuantity)} L → ${formatNumber(node.outputQuantity)} ${node.unit}`
-    : node.type === "dispatch"
-      ? `${formatNumber(node.quantity)} ${node.unit} · ${node.channel}`
-      : node.type === "milkReception"
-        ? `${node.milkType} · ${formatNumber(node.quantity)} ${node.unit}`
-        : node.type === "qualityTest"
-          ? `${node.temperature}°C`
-          : node.type === "storage"
-            ? "Raw milk storage"
-            : node.status === "depleted"
-              ? "No inventory remaining"
-              : node.isByProduct
-                ? "Child output"
-                : "Available inventory";
+  const meta = metaFor(node.type);
+  const { title, lines } = nodeText(node);
+  const Icon = meta.Icon;
 
   return (
-    <Card
-      variant="outlined"
+    <Box
       sx={{
-        width: 220,
-        borderLeft: `4px solid ${nodeColor[node.type] || "#64748B"}`,
-        boxShadow: "0 2px 8px rgba(15, 23, 42, 0.08)",
+        width: NODE_WIDTH,
+        bgcolor: "#FFFFFF",
+        borderRadius: "12px",
+        border: `1px solid ${selected ? meta.color : BRAND.border}`,
+        boxShadow: selected
+          ? `0 0 0 3px ${meta.bg}, 0 8px 20px rgba(15, 23, 42, 0.10)`
+          : "0 1px 3px rgba(15, 23, 42, 0.08)",
+        p: 1.5,
+        cursor: "pointer",
+        transition: "box-shadow .15s ease, border-color .15s ease",
+        "&:hover": { borderColor: meta.color },
       }}
     >
-      <Handle type="target" position={Position.Left} style={{ background: nodeColor[node.type] }} />
-      <CardContent sx={{ p: "12px !important" }}>
-        <Stack direction="row" justifyContent="space-between" alignItems="center" gap={1}>
-          <Typography sx={{ fontSize: 12, color: "#6B7280", fontWeight: 700 }}>
-            {nodeLabel[node.type] || node.label}
-          </Typography>
-          <Chip
-            size="small"
-            label={node.type === "byProduct" ? "Child" : node.status}
-            sx={{ height: 22, fontSize: 11.5, fontWeight: 600, textTransform: "capitalize" }}
-          />
-        </Stack>
-        <Typography sx={{ mt: 0.8, fontWeight: 700, fontSize: 13 }}>{title}</Typography>
-        <Typography sx={{ mt: 0.5, fontSize: 12, color: "#6B7280" }}>{detail}</Typography>
-      </CardContent>
-      <Handle type="source" position={Position.Right} style={{ background: nodeColor[node.type] }} />
-    </Card>
+      <Handle type="target" position={Position.Left} style={hiddenHandle} />
+      <Box sx={{ display: "flex", alignItems: "center", gap: 1, mb: 1 }}>
+        <Box
+          sx={{
+            width: 26,
+            height: 26,
+            borderRadius: "8px",
+            bgcolor: meta.bg,
+            color: meta.color,
+            display: "grid",
+            placeItems: "center",
+            flexShrink: 0,
+          }}
+        >
+          <Icon sx={{ fontSize: 15 }} />
+        </Box>
+        <Typography sx={{ flex: 1, fontSize: "11.5px", fontWeight: 700, color: meta.color }} noWrap>
+          {meta.label}
+        </Typography>
+        <StatusPill label={statusLabel(node)} tone={statusTone(node.status)} />
+      </Box>
+      <Typography sx={{ fontSize: "13px", fontWeight: 700, color: BRAND.ink, lineHeight: 1.35 }} noWrap title={title}>
+        {title || "-"}
+      </Typography>
+      {lines.map((line) => (
+        <Typography key={line} sx={{ fontSize: "12px", color: BRAND.muted, lineHeight: 1.45 }} noWrap title={line}>
+          {line}
+        </Typography>
+      ))}
+      <Handle type="source" position={Position.Right} style={hiddenHandle} />
+    </Box>
   );
 }
 
 const nodeTypes = { traceNode: TraceFlowNode };
 
-function buildFlow(trace) {
-  const { nodes, edges } = trace;
-  const root = nodes.find((node) => node.type === "milkReception");
-  const quality = nodes.find((node) => node.type === "qualityTest");
-  const storage = nodes.find((node) => node.type === "storage");
-  const processing = nodes.filter((node) => node.type === "processing");
-  const flowNodes = [];
-  const positions = new Map();
-
-  const addNode = (node, x, y) => {
-    if (!node || positions.has(node.id)) return;
-    positions.set(node.id, { x, y });
-    flowNodes.push({
-      id: node.id,
-      type: "traceNode",
-      position: { x, y },
-      data: { node },
-    });
-  };
-
-  addNode(root, 0, 180);
-  addNode(quality, 300, 180);
-  addNode(storage, 600, 180);
-  processing.forEach((branch, index) => {
-    const branchY = 100 + index * 160;
-    addNode(branch, 950, branchY);
-    nodes
-      .filter((node) => edges.some((edge) => edge.from === branch.id && edge.to === node.id))
-      .forEach((output, outputIndex) => {
-        const outputY = branchY - 55 + outputIndex * 90;
-        addNode(output, 1300, outputY);
-        nodes
-          .filter((node) => edges.some((edge) => edge.from === output.id && edge.to === node.id))
-          .forEach((dispatch, dispatchIndex) => addNode(dispatch, 1650, outputY + dispatchIndex * 70));
-      });
-  });
-
-  const graphEdges = [];
-  const addGraphEdge = (from, to, relationship, quantity, index) => {
-    if (!positions.has(from) || !positions.has(to)) return;
-    graphEdges.push({
-      id: `trace-edge-${index}-${from}-${to}`,
-      source: from,
-      target: to,
-      type: "smoothstep",
-      animated: relationship === "processed",
-      label: quantity ? `${formatNumber(quantity)} L` : undefined,
-      markerEnd: { type: MarkerType.ArrowClosed, color: "#94A3B8" },
-      style: { stroke: "#94A3B8", strokeWidth: 1.5 },
-      labelStyle: { fontSize: 12, fill: "#64748B" },
-      labelBgStyle: { fill: "#FFFFFF" },
-    });
-  };
-
-  const linearStages = [root, quality, storage].filter(Boolean);
-  linearStages.forEach((stage, index) => {
-    if (index > 0) {
-      addGraphEdge(
-        linearStages[index - 1].id,
-        stage.id,
-        "stage-transition",
-        undefined,
-        `linear-${index}`
-      );
-    }
-  });
-
-  edges
-    .filter((edge) =>
-      positions.has(edge.from) &&
-      positions.has(edge.to) &&
-      !(
-        linearStages.some((stage, index) =>
-          index > 0 &&
-          linearStages[index - 1].id === edge.from &&
-          stage.id === edge.to
-        )
-      ) &&
-      !(root && storage && edge.from === root.id && edge.to === storage.id)
-    )
-    .forEach((edge, index) => addGraphEdge(
-      edge.from,
-      edge.to,
-      edge.relationship,
-      edge.quantity,
-      `data-${index}`
-    ));
-
-  const flowEdges = graphEdges;
-
-  return { nodes: flowNodes, edges: flowEdges };
+function LineageCanvas({ flow, onNodeClick, showMiniMap = false }) {
+  return (
+    <ReactFlow
+      nodes={flow.nodes}
+      edges={flow.edges}
+      nodeTypes={nodeTypes}
+      onNodeClick={(_, node) => onNodeClick(node.data.node)}
+      fitView
+      fitViewOptions={{ padding: 0.15, maxZoom: 1 }}
+      minZoom={0.25}
+      maxZoom={1.5}
+      nodesDraggable
+      nodesConnectable={false}
+      elementsSelectable
+    >
+      {showMiniMap && (
+        <MiniMap
+          pannable
+          zoomable
+          nodeColor={(n) => metaFor(n.data?.node?.type).color}
+          nodeBorderRadius={6}
+          style={{ borderRadius: 10, border: `1px solid ${BRAND.border}` }}
+        />
+      )}
+      <Controls position="top-left" showInteractive={false} />
+      <Background gap={20} size={1} color="#E2E8F0" />
+    </ReactFlow>
+  );
 }
+
+function Legend({ types }) {
+  return (
+    <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1.5 }}>
+      {types.map((type) => {
+        const meta = metaFor(type);
+        return (
+          <Box key={type} sx={{ display: "inline-flex", alignItems: "center", gap: 0.75 }}>
+            <Box sx={{ width: 10, height: 10, borderRadius: "3px", bgcolor: meta.color }} />
+            <Typography sx={{ fontSize: "12px", color: "#475569" }}>{meta.label}</Typography>
+          </Box>
+        );
+      })}
+    </Box>
+  );
+}
+
+/* ---------- Page sections ---------- */
+
+function JourneyStrip({ counts }) {
+  return (
+    <Box sx={{ display: "flex", alignItems: "flex-start", overflowX: "auto", pb: 0.5 }}>
+      {JOURNEY.map((step, index) => {
+        const count = counts[step.key] || 0;
+        const done = count > 0;
+        const Icon = step.meta.Icon;
+        const nextDone = index < JOURNEY.length - 1 && (counts[JOURNEY[index + 1].key] || 0) > 0;
+        return (
+          <Box key={step.key} sx={{ display: "flex", alignItems: "flex-start", flex: index < JOURNEY.length - 1 ? 1 : "0 0 auto", minWidth: index < JOURNEY.length - 1 ? 112 : 96 }}>
+            <Box sx={{ display: "flex", flexDirection: "column", alignItems: "center", textAlign: "center", width: 96, flexShrink: 0 }}>
+              <Box
+                sx={{
+                  position: "relative",
+                  width: 40,
+                  height: 40,
+                  borderRadius: "12px",
+                  display: "grid",
+                  placeItems: "center",
+                  bgcolor: done ? step.meta.bg : "#F1F5F9",
+                  color: done ? step.meta.color : "#94A3B8",
+                  border: done ? "none" : "1px dashed #CBD5E1",
+                }}
+              >
+                <Icon sx={{ fontSize: 20 }} />
+                {done && (
+                  <Box
+                    sx={{
+                      position: "absolute",
+                      right: -5,
+                      bottom: -5,
+                      width: 18,
+                      height: 18,
+                      borderRadius: "50%",
+                      bgcolor: "#16A34A",
+                      color: "#FFFFFF",
+                      border: "2px solid #FFFFFF",
+                      display: "grid",
+                      placeItems: "center",
+                    }}
+                  >
+                    <CheckRoundedIcon sx={{ fontSize: 11 }} />
+                  </Box>
+                )}
+              </Box>
+              <Typography sx={{ mt: 1, fontSize: "12.5px", fontWeight: 700, color: done ? BRAND.ink : "#94A3B8" }}>
+                {step.label}
+              </Typography>
+              <Typography sx={{ fontSize: "11.5px", color: BRAND.muted }}>
+                {done ? (count > 1 ? `${count} records` : "Completed") : "Not yet"}
+              </Typography>
+            </Box>
+            {index < JOURNEY.length - 1 && (
+              <Box
+                sx={{
+                  flex: 1,
+                  mt: "20px",
+                  mx: 0.5,
+                  minWidth: 16,
+                  borderTop: `2px ${done && nextDone ? "solid" : "dashed"} ${done && nextDone ? "#86EFAC" : "#CBD5E1"}`,
+                }}
+              />
+            )}
+          </Box>
+        );
+      })}
+    </Box>
+  );
+}
+
+function SummaryTile({ label, value, note, children }) {
+  return (
+    <Box sx={{ flex: "1 1 160px", p: 1.75, borderRadius: "10px", bgcolor: "rgba(255,255,255,0.08)", border: "1px solid rgba(255,255,255,0.12)" }}>
+      <Typography sx={{ fontSize: "11px", fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase", color: "#BFDBFE" }}>
+        {label}
+      </Typography>
+      <Typography sx={{ mt: 0.5, fontSize: "22px", fontWeight: 700, color: "#FFFFFF", lineHeight: 1.2 }}>{value}</Typography>
+      {note && <Typography sx={{ fontSize: "12px", color: "#CBD5E1", mt: 0.25 }}>{note}</Typography>}
+      {children}
+    </Box>
+  );
+}
+
+function EmptyState() {
+  return (
+    <Paper elevation={0} sx={{ borderRadius: "12px", p: { xs: 3, md: 5 }, textAlign: "center" }}>
+      <Box sx={{ display: "inline-grid", placeItems: "center", width: 56, height: 56, borderRadius: "16px", bgcolor: BRAND.soft, color: BRAND.main, mb: 2 }}>
+        <AccountTreeOutlinedIcon sx={{ fontSize: 28 }} />
+      </Box>
+      <Typography sx={{ fontSize: "17px", fontWeight: 700, color: BRAND.ink }}>Trace a milk batch end to end</Typography>
+      <Typography sx={{ fontSize: "13px", color: BRAND.muted, maxWidth: 520, mx: "auto", mt: 0.5, mb: 3 }}>
+        Enter a Milk Reception Batch ID to see its quality test, storage silo, every processing branch,
+        the products it became, and where they were dispatched.
+      </Typography>
+      <Box sx={{ maxWidth: 760, mx: "auto", opacity: 0.85 }}>
+        <JourneyStrip counts={{}} />
+      </Box>
+    </Paper>
+  );
+}
+
+/* ---------- Page ---------- */
 
 export default function BatchTraceability() {
   const topRef = useRef(null);
-  const [input, setInput] = useState("");
-  const [batchId, setBatchId] = useState("");
+  const [searchParams, setSearchParams] = useSearchParams();
+  const batchId = (searchParams.get("batch") || "").trim().toUpperCase();
+  const [input, setInput] = useState(batchId);
   const [graphDialogOpen, setGraphDialogOpen] = useState(false);
+  const [selectedNode, setSelectedNode] = useState(null);
+  const [stageFilter, setStageFilter] = useState("");
 
   useEffect(() => {
     window.scrollTo({ top: 0, left: 0, behavior: "instant" });
-    document.documentElement.scrollTop = 0;
-    document.body.scrollTop = 0;
-    if (topRef.current) {
-      topRef.current.scrollIntoView({ block: "start" });
-    }
+    topRef.current?.scrollIntoView({ block: "start" });
   }, []);
+
   const traceQuery = useQuery({
     queryKey: ["batch-traceability", batchId],
     queryFn: () => getBatchTraceability(batchId),
     enabled: Boolean(batchId),
     retry: false,
   });
+  const receptionsQuery = useQuery({ queryKey: ["receptions"], queryFn: getReceptions });
+
+  const recentBatchIds = useMemo(
+    () => (receptionsQuery.data?.data || []).map((r) => r.batchId).filter(Boolean),
+    [receptionsQuery.data]
+  );
+
   const trace = traceQuery.data;
   const flow = useMemo(() => (trace ? buildFlow(trace) : null), [trace]);
 
-  const stageRows = useMemo(() => (
-    trace?.nodes?.map((node) => ({
-      stage: nodeLabel[node.type] || node.label,
-      record: node.batchId || node.dispatchId || node.product || node.label,
-      quantity: node.quantity != null
-        ? `${formatNumber(node.quantity)} ${node.unit || "L"}`
-        : node.inputQuantity != null
-          ? `${formatNumber(node.inputQuantity)} L input`
-          : "—",
-      status: node.status,
-    })) || []
-  ), [trace]);
+  const rootNode = trace?.nodes.find((node) => node.type === "milkReception");
+  const counts = useMemo(() => {
+    const result = {};
+    JOURNEY.forEach((step) => {
+      result[step.key] = (trace?.nodes || []).filter((node) => step.types.includes(node.type)).length;
+    });
+    return result;
+  }, [trace]);
+  const presentTypes = useMemo(
+    () => Object.keys(TYPE_META).filter((type) => trace?.nodes.some((node) => node.type === type)),
+    [trace]
+  );
 
-  const handleSearch = (event) => {
-    event.preventDefault();
-    const normalized = input.trim().toUpperCase();
-    if (normalized) setBatchId(normalized);
+  const received = Number(trace?.rootBatch?.quantity) || 0;
+  const processed = Number(trace?.summary?.inputQuantity) || 0;
+  const processedPct = received > 0 ? Math.min(100, Math.round((processed / received) * 100)) : 0;
+
+  const stageRows = useMemo(
+    () =>
+      [...(trace?.nodes || [])]
+        .sort((a, b) => metaFor(a.type).column - metaFor(b.type).column)
+        .filter((node) => !stageFilter || node.type === stageFilter),
+    [trace, stageFilter]
+  );
+
+  // Previous / next stages of the selected node, for the details dialog.
+  const neighbours = useMemo(() => {
+    if (!selectedNode || !flow) return { from: [], to: [] };
+    const byId = new Map(trace.nodes.map((node) => [node.id, node]));
+    const titleOf = (id) => {
+      const node = byId.get(id);
+      return node ? `${metaFor(node.type).label}: ${nodeText(node).title}` : id;
+    };
+    return {
+      from: flow.edges.filter((e) => e.target === selectedNode.id).map((e) => titleOf(e.source)),
+      to: flow.edges.filter((e) => e.source === selectedNode.id).map((e) => titleOf(e.target)),
+    };
+  }, [selectedNode, flow, trace]);
+
+  const runTrace = (value) => {
+    const normalized = String(value || "").trim().toUpperCase();
+    if (!normalized) return;
+    setInput(normalized);
+    setStageFilter("");
+    setSearchParams({ batch: normalized });
   };
 
-  return (
-    <Box ref={topRef}>
-      <Stack direction={{ xs: "column", sm: "row" }} justifyContent="space-between" alignItems={{ sm: "center" }} gap={2} sx={{ mb: 3 }}>
-        <Box>
-          <Typography sx={{ fontSize: 24, fontWeight: 700, color: "#111827" }}>Batch Traceability</Typography>
-          <Typography sx={{ mt: 0.5, fontSize: 13, color: "#6B7280" }}>
-            Follow a reception batch across every processing branch and child output.
-          </Typography>
-        </Box>
-        <AccountTreeOutlinedIcon sx={{ fontSize: 36, color: "#2D5A43" }} />
-      </Stack>
+  const selectedMeta = selectedNode && metaFor(selectedNode.type);
+  const SelectedIcon = selectedMeta?.Icon;
 
-      <Paper component="form" onSubmit={handleSearch} sx={{ p: 2, mb: 3, border: "1px solid #E5E7EB", boxShadow: "none" }}>
-        <Stack direction={{ xs: "column", sm: "row" }} gap={1.5}>
-          <TextField
+  return (
+    <Box ref={topRef} sx={{ width: "100%", maxWidth: 1160, mx: "auto", p: { xs: 1, md: 2 } }}>
+      <PageHeader
+        title="Batch Traceability"
+        subtitle="Follow a reception batch across every stage, processing branch and dispatch."
+      />
+
+      {/* Search */}
+      <Paper elevation={0} sx={{ p: 3, mb: 3, borderRadius: "12px" }}>
+        <CardHeader icon={<SearchRoundedIcon />} title="Find a batch" />
+        <Box
+          component="form"
+          onSubmit={(event) => {
+            event.preventDefault();
+            runTrace(input);
+          }}
+          sx={{ display: "flex", gap: 1.5, flexDirection: { xs: "column", sm: "row" } }}
+        >
+          <Autocomplete
+            freeSolo
             fullWidth
-            size="small"
-            label="Milk Reception Batch ID"
-            placeholder="MR-20261007-004"
-            value={input}
-            onChange={(event) => setInput(event.target.value)}
+            options={recentBatchIds}
+            inputValue={input}
+            onInputChange={(_, value) => setInput(value)}
+            onChange={(_, value) => value && runTrace(value)}
+            renderInput={(params) => (
+              <TextField
+                {...params}
+                size="small"
+                placeholder="Enter or pick a Milk Reception Batch ID, e.g. MR-20261007-004"
+                slotProps={{
+                  ...params.slotProps,
+                  input: {
+                    ...params.slotProps.input,
+                    startAdornment: (
+                      <InputAdornment position="start">
+                        <LocalDrinkOutlinedIcon sx={{ fontSize: 18, color: BRAND.muted }} />
+                      </InputAdornment>
+                    ),
+                  },
+                  htmlInput: {
+                    ...params.slotProps.htmlInput,
+                    style: { fontSize: "14px", fontWeight: 600, letterSpacing: "0.03em" },
+                  },
+                }}
+              />
+            )}
           />
-          <Button type="submit" variant="contained" startIcon={<SearchIcon />} sx={{ minWidth: 130, bgcolor: "#2D5A43" }}>
+          <Button
+            type="submit"
+            variant="contained"
+            disabled={!input.trim() || traceQuery.isFetching}
+            startIcon={
+              traceQuery.isFetching ? <CircularProgress size={16} color="inherit" /> : <AccountTreeOutlinedIcon />
+            }
+            sx={{ minWidth: 150, fontSize: "13px", borderRadius: "8px" }}
+          >
             Trace batch
           </Button>
-        </Stack>
+        </Box>
+        {recentBatchIds.length > 0 && (
+          <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 0.75, mt: 1.5 }}>
+            <Typography sx={{ fontSize: "12px", color: BRAND.muted, mr: 0.5 }}>Recent:</Typography>
+            {recentBatchIds.slice(0, 5).map((id) => (
+              <ButtonBase
+                key={id}
+                onClick={() => runTrace(id)}
+                sx={{
+                  px: 1.25,
+                  height: 26,
+                  borderRadius: "999px",
+                  fontSize: "12px",
+                  fontWeight: 600,
+                  letterSpacing: "0.02em",
+                  border: `1px solid ${id === batchId ? BRAND.main : "#D7DCE0"}`,
+                  bgcolor: id === batchId ? BRAND.soft : "#FFFFFF",
+                  color: id === batchId ? BRAND.dark : "#334155",
+                  "&:hover": { borderColor: BRAND.main },
+                }}
+              >
+                {id}
+              </ButtonBase>
+            ))}
+          </Box>
+        )}
       </Paper>
 
-      {traceQuery.isLoading && <Box sx={{ display: "grid", placeItems: "center", py: 8 }}><CircularProgress /></Box>}
+      {!batchId && <EmptyState />}
+
+      {traceQuery.isLoading && (
+        <Paper elevation={0} sx={{ borderRadius: "12px", display: "grid", placeItems: "center", py: 8 }}>
+          <CircularProgress size={28} />
+          <Typography sx={{ mt: 1.5, fontSize: "13px", color: BRAND.muted }}>Tracing {batchId}…</Typography>
+        </Paper>
+      )}
       {traceQuery.isError && (
-        <Alert severity="error">
-          {getErrorMessage(traceQuery.error, "Unable to load batch traceability.")}
+        <Alert severity="error" sx={{ mb: 2 }}>
+          {getErrorMessage(traceQuery.error, `Unable to load traceability for ${batchId}.`)}
         </Alert>
       )}
 
       {trace && flow && (
-        <Stack gap={2.5}>
-          {trace.warnings?.map((warning) => <Alert key={warning.code} severity="warning">{warning.message}</Alert>)}
+        <Box sx={{ display: "flex", flexDirection: "column", gap: 3 }}>
+          {trace.warnings?.map((warning) => (
+            <Alert key={warning.code || warning.message} severity="warning">
+              {warning.message}
+            </Alert>
+          ))}
 
-          <Paper sx={{ p: 2.5, border: "1px solid #DDE7E0", boxShadow: "none", bgcolor: "#F5FAF6" }}>
-            <Typography sx={{ fontSize: 13, color: "#6B7280" }}>Tracing reception batch</Typography>
-            <Typography sx={{ fontSize: 22, fontWeight: 700, color: "#2D5A43" }}>{trace.rootBatch.id}</Typography>
-            <Grid container spacing={2} sx={{ mt: 0.5 }}>
-              {[
-                ["Received", `${formatNumber(trace.rootBatch.quantity)} ${trace.rootBatch.unit}`],
-                ["Processed", `${formatNumber(trace.summary.inputQuantity)} L`],
-              ].map(([label, value]) => (
-                <Grid item xs={6} md={3} key={label}>
-                  <Typography sx={{ fontSize: 12, color: "#6B7280" }}>{label}</Typography>
-                  <Typography sx={{ fontWeight: 700, fontSize: 16 }}>{value}</Typography>
-                </Grid>
-              ))}
-            </Grid>
-          </Paper>
-
-          <Paper sx={{ p: { xs: 1, md: 2 }, border: "1px solid #E5E7EB", boxShadow: "none" }}>
-            <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ px: 1, pb: 1.5 }}>
-              <Box>
-                <Typography sx={{ fontWeight: 700 }}>Interactive lineage graph</Typography>
-                <Typography sx={{ fontSize: 12, color: "#6B7280" }}>
-                  Drag, zoom, and pan to inspect each processing split.
-                </Typography>
-              </Box>
-              <Stack direction="row" spacing={1.5} alignItems="center">
-                <Typography sx={{ display: { xs: "none", md: "block" }, fontSize: 12, color: "#6B7280" }}>
-                  {flow.nodes.length} nodes · {flow.edges.length} connections
-                </Typography>
-                <Button
-                  size="small"
-                  variant="outlined"
-                  startIcon={<OpenInFullIcon sx={{ fontSize: 16 }} />}
-                  onClick={() => setGraphDialogOpen(true)}
-                  sx={{ textTransform: "none", fontSize: 12, borderRadius: "8px" }}
-                >
-                  Open larger view
-                </Button>
-              </Stack>
-            </Stack>
-            <Box sx={{ height: { xs: 620, md: 680 }, borderRadius: 1, overflow: "hidden", bgcolor: "#F8FAFC" }}>
-              <ReactFlow
-                nodes={flow.nodes}
-                edges={flow.edges}
-                nodeTypes={nodeTypes}
-                fitView
-                fitViewOptions={{ padding: 0.2, minZoom: 0.45 }}
-                minZoom={0.25}
-                maxZoom={1.5}
-                nodesDraggable
-                nodesConnectable={false}
-                elementsSelectable
-              >
-                <MiniMap nodeColor={(node) => nodeColor[node.data?.node?.type] || "#94A3B8"} />
-                <Controls position="top-left" />
-                <Background gap={20} size={1} color="#E2E8F0" />
-              </ReactFlow>
-            </Box>
-          </Paper>
-
-          <Dialog
-            open={graphDialogOpen}
-            onClose={() => setGraphDialogOpen(false)}
-            fullWidth
-            maxWidth="xl"
+          {/* Summary */}
+          <Paper
+            elevation={0}
+            sx={{
+              p: 3,
+              borderRadius: "12px",
+              background: "linear-gradient(135deg, #0F1E3D 0%, #1E3A8A 100%)",
+              color: "#FFFFFF",
+            }}
           >
-            <DialogTitle sx={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <Typography component="span" sx={{ fontWeight: 700 }}>
-                Batch lineage graph
-              </Typography>
-              <Button
-                aria-label="Close larger graph view"
-                onClick={() => setGraphDialogOpen(false)}
-                sx={{ minWidth: 0, p: 0.5, color: "#6B7280" }}
-              >
-                <CloseIcon fontSize="small" />
-              </Button>
-            </DialogTitle>
-            <DialogContent sx={{ p: 1 }}>
-              <Box sx={{ height: "72vh", minHeight: 520, borderRadius: 1, overflow: "hidden", bgcolor: "#F8FAFC" }}>
-                <ReactFlow
-                  nodes={flow.nodes}
-                  edges={flow.edges}
-                  nodeTypes={nodeTypes}
-                  fitView
-                  fitViewOptions={{ padding: 0.2, minZoom: 0.45 }}
-                  minZoom={0.25}
-                  maxZoom={1.5}
-                  nodesDraggable
-                  nodesConnectable={false}
-                  elementsSelectable
-                >
-                  <MiniMap nodeColor={(node) => nodeColor[node.data?.node?.type] || "#94A3B8"} />
-                  <Controls position="top-left" />
-                  <Background gap={20} size={1} color="#E2E8F0" />
-                </ReactFlow>
+            <Box sx={{ display: "flex", flexWrap: "wrap", gap: 3, alignItems: "center", justifyContent: "space-between" }}>
+              <Box sx={{ minWidth: 0 }}>
+                <Typography sx={{ fontSize: "12px", color: "#BFDBFE", fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase" }}>
+                  Tracing reception batch
+                </Typography>
+                <Typography sx={{ fontSize: { xs: "26px", md: "32px" }, fontWeight: 800, letterSpacing: "0.02em", lineHeight: 1.2 }}>
+                  {trace.rootBatch.id}
+                </Typography>
+                <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1, mt: 1 }}>
+                  {rootNode?.milkType && (
+                    <Box sx={{ display: "inline-flex", alignItems: "center", gap: 0.75, px: 1.25, py: 0.25, borderRadius: "999px", bgcolor: "rgba(255,255,255,0.12)", fontSize: "12px", fontWeight: 600 }}>
+                      <MilkTypeDot type={rootNode.milkType} />
+                      {normalizeMilkType(rootNode.milkType)}
+                    </Box>
+                  )}
+                  {(rootNode?.receivedAt || rootNode?.date) && (
+                    <Box sx={{ px: 1.25, py: 0.25, borderRadius: "999px", bgcolor: "rgba(255,255,255,0.12)", fontSize: "12px", fontWeight: 600 }}>
+                      Received {formatDisplayDateTime(rootNode.receivedAt || rootNode.date)}
+                    </Box>
+                  )}
+                </Box>
               </Box>
-            </DialogContent>
-            <DialogActions>
-              <Button onClick={() => setGraphDialogOpen(false)} sx={{ textTransform: "none" }}>
-                Close
-              </Button>
-            </DialogActions>
-          </Dialog>
-
-          <Paper sx={{ border: "1px solid #E5E7EB", boxShadow: "none" }}>
-            <Box sx={{ p: 2, pb: 1 }}>
-              <Typography sx={{ fontWeight: 700 }}>Stage details</Typography>
+              <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1.5, flex: "1 1 520px", maxWidth: 640 }}>
+                <SummaryTile label="Received" value={fmtQty(received, trace.rootBatch.unit)} />
+                <SummaryTile label="Processed" value={fmtQty(processed, "L")} note={`${processedPct}% of batch`}>
+                  <LinearProgress
+                    variant="determinate"
+                    value={processedPct}
+                    sx={{ mt: 1, height: 5, bgcolor: "rgba(255,255,255,0.15)", "& .MuiLinearProgress-bar": { bgcolor: "#60A5FA" } }}
+                  />
+                </SummaryTile>
+                <SummaryTile label="Remaining" value={fmtQty(Math.max(0, received - processed), "L")} note="Not yet processed" />
+              </Box>
             </Box>
+          </Paper>
+
+          {/* Journey */}
+          <Paper elevation={0} sx={{ p: 3, borderRadius: "12px" }}>
+            <Typography sx={{ fontSize: "16px", fontWeight: 700, color: BRAND.ink, mb: 2 }}>Batch journey</Typography>
+            <JourneyStrip counts={counts} />
+          </Paper>
+
+          {/* Lineage graph */}
+          <Paper elevation={0} sx={{ borderRadius: "12px", overflow: "hidden" }}>
+            <TableHeader
+              title="Lineage graph"
+              subtitle={`${flow.nodes.length} stages · ${flow.edges.length} connections · click a card for details, drag to pan, scroll to zoom`}
+            >
+              <Button
+                variant="outlined"
+                startIcon={<OpenInFullRoundedIcon sx={{ fontSize: 16 }} />}
+                onClick={() => setGraphDialogOpen(true)}
+                sx={{ fontSize: "13px", borderRadius: "8px", height: 36, color: BRAND.main, borderColor: "#BFDBFE", bgcolor: BRAND.soft }}
+              >
+                Full screen
+              </Button>
+            </TableHeader>
+            <Box sx={{ px: 3, pb: 1.5 }}>
+              <Legend types={presentTypes} />
+            </Box>
+            <Box sx={{ height: { xs: 480, md: 540 }, mx: 3, mb: 3, borderRadius: "10px", border: `1px solid ${BRAND.border}`, overflow: "hidden", bgcolor: "#F8FAFC" }}>
+              <LineageCanvas flow={flow} onNodeClick={setSelectedNode} />
+            </Box>
+          </Paper>
+
+          {/* Stage records */}
+          <Paper elevation={0} sx={{ borderRadius: "12px", overflow: "hidden" }}>
+            <TableHeader title="Stage records" subtitle={`${stageRows.length} of ${trace.nodes.length} records`} />
+            <FilterToolbar activeCount={stageFilter ? 1 : 0} onClear={() => setStageFilter("")}>
+              <FilterSelect
+                label="Stage"
+                allLabel="All stages"
+                options={presentTypes.map((type) => ({ value: type, label: metaFor(type).label }))}
+                value={stageFilter}
+                onChange={setStageFilter}
+              />
+            </FilterToolbar>
             <TableContainer>
               <Table size="small">
                 <TableHead>
                   <TableRow>
-                    <TableCell>Stage</TableCell>
-                    <TableCell>Record</TableCell>
-                    <TableCell>Quantity</TableCell>
-                    <TableCell>Status</TableCell>
+                    <TableCell sx={{ ...headCellSx, pl: 3 }}>Stage</TableCell>
+                    <TableCell sx={headCellSx}>Record</TableCell>
+                    <TableCell sx={headCellSx}>Details</TableCell>
+                    <TableCell align="right" sx={headCellSx}>Quantity</TableCell>
+                    <TableCell sx={headCellSx}>Status</TableCell>
+                    <TableCell align="right" sx={{ ...headCellSx, pr: 3 }}>Actions</TableCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
-                  {stageRows.map((row, index) => (
-                    <TableRow key={`${row.stage}-${row.record}-${index}`}>
-                      <TableCell>{row.stage}</TableCell>
-                      <TableCell sx={{ fontWeight: 600 }}>{row.record}</TableCell>
-                      <TableCell>{row.quantity}</TableCell>
-                      <TableCell><Chip size="small" label={row.status} sx={{ textTransform: "capitalize" }} /></TableCell>
-                    </TableRow>
-                  ))}
+                  {stageRows.map((node) => {
+                    const meta = metaFor(node.type);
+                    const { title, lines } = nodeText(node);
+                    const Icon = meta.Icon;
+                    return (
+                      <TableRow key={node.id} hover>
+                        <TableCell sx={{ ...bodyCellSx, pl: 3 }}>
+                          <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+                            <Box sx={{ width: 24, height: 24, borderRadius: "7px", bgcolor: meta.bg, color: meta.color, display: "grid", placeItems: "center" }}>
+                              <Icon sx={{ fontSize: 14 }} />
+                            </Box>
+                            <Typography sx={{ fontSize: "13px", fontWeight: 600, color: BRAND.ink, whiteSpace: "nowrap" }}>
+                              {meta.label}
+                            </Typography>
+                          </Box>
+                        </TableCell>
+                        <TableCell sx={{ ...bodyCellSx, fontWeight: 700, letterSpacing: "0.02em" }}>
+                          {node.batchId || node.dispatchId || title}
+                        </TableCell>
+                        <TableCell sx={{ ...bodyCellSx, color: "#475569", maxWidth: 280 }}>
+                          <Typography sx={{ fontSize: "13px" }} noWrap title={lines.join(" · ")}>
+                            {node.batchId && node.type !== "milkReception" ? title : lines.join(" · ")}
+                          </Typography>
+                        </TableCell>
+                        <TableCell align="right" sx={{ ...bodyCellSx, fontWeight: 700, whiteSpace: "nowrap" }}>
+                          {nodeQuantity(node)}
+                        </TableCell>
+                        <TableCell sx={bodyCellSx}>
+                          <StatusPill label={statusLabel(node)} tone={statusTone(node.status)} />
+                        </TableCell>
+                        <TableCell align="right" sx={{ ...bodyCellSx, pr: 3 }}>
+                          <RowActions onView={() => setSelectedNode(node)} />
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
                 </TableBody>
               </Table>
             </TableContainer>
+            <Box sx={{ height: 12 }} />
           </Paper>
-        </Stack>
+
+          {/* Full-screen graph */}
+          <Dialog open={graphDialogOpen} onClose={() => setGraphDialogOpen(false)} fullWidth maxWidth="xl">
+            <Box sx={{ display: "flex", alignItems: "center", gap: 1.5, px: 3, py: 2 }}>
+              <Box sx={{ width: 36, height: 36, borderRadius: "10px", bgcolor: "#DBEAFE", color: BRAND.main, display: "grid", placeItems: "center" }}>
+                <AccountTreeOutlinedIcon sx={{ fontSize: 18 }} />
+              </Box>
+              <Box sx={{ flex: 1, minWidth: 0 }}>
+                <Typography sx={{ fontSize: "16px", fontWeight: 700, color: BRAND.ink }}>
+                  Lineage · {trace.rootBatch.id}
+                </Typography>
+                <Legend types={presentTypes} />
+              </Box>
+              <IconButton
+                onClick={() => setGraphDialogOpen(false)}
+                aria-label="Close full screen graph"
+                size="small"
+                sx={{ border: `1px solid ${BRAND.border}`, color: BRAND.ink }}
+              >
+                <CloseRoundedIcon fontSize="small" />
+              </IconButton>
+            </Box>
+            <Divider />
+            <Box sx={{ height: "76vh", minHeight: 520, bgcolor: "#F8FAFC" }}>
+              <LineageCanvas flow={flow} onNodeClick={setSelectedNode} showMiniMap />
+            </Box>
+          </Dialog>
+        </Box>
+      )}
+
+      {/* Node details */}
+      {selectedNode && (
+        <DetailDialogShell
+          open
+          onClose={() => setSelectedNode(null)}
+          title={`${selectedMeta.label} details`}
+          icon={<SelectedIcon />}
+        >
+          <Box sx={{ display: "flex", gap: 1.5, flexDirection: { xs: "column", sm: "row" } }}>
+            <StatTile label="Record" value={nodeText(selectedNode).title || "-"} />
+            <StatTile label="Quantity" value={nodeQuantity(selectedNode)} highlight />
+            <StatTile
+              label="Status"
+              value={<StatusPill label={statusLabel(selectedNode)} tone={statusTone(selectedNode.status)} />}
+            />
+          </Box>
+          {nodeDetails(selectedNode).length > 0 && <InfoGrid items={nodeDetails(selectedNode)} />}
+          {(neighbours.from.length > 0 || neighbours.to.length > 0) && (
+            <InfoGrid
+              items={[
+                { label: "Comes from", value: neighbours.from.join(", ") || "Start of trace" },
+                { label: "Feeds into", value: neighbours.to.join(", ") || "End of trace" },
+              ]}
+            />
+          )}
+        </DetailDialogShell>
       )}
     </Box>
   );

@@ -445,7 +445,7 @@ function TabSwitch({ value, onChange, options }) {
   return (
     <Box
       role="tablist"
-      sx={{ display: "inline-flex", p: 0.5, bgcolor: "#EEF2F7", borderRadius: "12px", gap: 0.5 }}
+      sx={{ display: "inline-flex", alignItems: "center", height: 40, boxSizing: "border-box", p: "4px", bgcolor: "#EEF2F7", borderRadius: "10px", gap: 0.5 }}
     >
       {options.map((option) => {
         const selected = option.value === value;
@@ -456,10 +456,10 @@ function TabSwitch({ value, onChange, options }) {
             aria-selected={selected}
             onClick={() => onChange(option.value)}
             sx={{
-              px: 2.5,
-              height: 42,
-              borderRadius: "9px",
-              fontSize: "14px",
+              px: 2,
+              height: 32,
+              borderRadius: "7px",
+              fontSize: "13px",
               fontWeight: 600,
               color: selected ? "#2563EB" : "#475569",
               bgcolor: selected ? "#FFFFFF" : "transparent",
@@ -588,19 +588,21 @@ function InventoryPanel({ finished, materials, onSelect }) {
             }}
             sx={{
               width: { xs: "100%", sm: 230 },
-              "& .MuiOutlinedInput-root": { height: 48, borderRadius: "10px", fontSize: "14px" },
+              "& .MuiOutlinedInput-root": { height: 40, borderRadius: "8px", fontSize: "13px" },
             }}
           />
-          <Stack direction="row" spacing={1} alignItems="center">
-            <Typography component="label" htmlFor="inventory-sort" sx={{ fontSize: "14px", color: "#475569" }}>
-              Sort
-            </Typography>
-            <Select
+          <Select
               size="small"
               value={sort}
               onChange={(event) => setSort(event.target.value)}
-              inputProps={{ id: "inventory-sort" }}
-              sx={{ height: 48, borderRadius: "10px", fontSize: "14px", fontWeight: 500, minWidth: 210, flex: 1 }}
+              inputProps={{ "aria-label": "Sort inventory" }}
+              renderValue={(value) => (
+                <Box component="span" sx={{ display: "inline-flex", gap: 0.75 }}>
+                  <Box component="span" sx={{ color: muted }}>Sort:</Box>
+                  <Box component="span" sx={{ fontWeight: 600, color: ink }}>{SORTS[value].label}</Box>
+                </Box>
+              )}
+              sx={{ height: 40, borderRadius: "8px", fontSize: "13px", minWidth: { xs: "100%", sm: 240 } }}
             >
               {Object.entries(SORTS).map(([key, option]) => (
                 <MenuItem key={key} value={key} sx={{ fontSize: "13px" }}>
@@ -608,7 +610,6 @@ function InventoryPanel({ finished, materials, onSelect }) {
                 </MenuItem>
               ))}
             </Select>
-          </Stack>
         </Stack>
       </Stack>
 
@@ -1062,11 +1063,17 @@ export default function Dashboard() {
           <Typography component="label" sx={{ display: "block", fontSize: "13px", fontWeight: 600, color: "#334155", mb: 0.75 }}>
             Report date
           </Typography>
-          <Stack direction="row" spacing={1.25}>
+          <Stack direction="row" spacing={1} alignItems="center">
             <Box
               sx={{
-                width: { xs: 200, sm: 230 },
-                "& .MuiOutlinedInput-root": { height: 48, borderRadius: "10px !important", fontSize: "15px", fontWeight: 500 },
+                width: { xs: 190, sm: 210 },
+                // MUI X v9 pickers render PickersOutlinedInput, not OutlinedInput — target both.
+                "& .MuiPickersOutlinedInput-root, & .MuiOutlinedInput-root": {
+                  height: 40,
+                  borderRadius: "8px !important",
+                  fontSize: "14px",
+                  fontWeight: 500,
+                },
               }}
             >
               <FormDatePicker control={control} name="date" format="DD-MM-YYYY" />
@@ -1075,7 +1082,18 @@ export default function Dashboard() {
               variant="outlined"
               disabled={selectedDate === today()}
               onClick={() => setValue("date", today(), { shouldDirty: true })}
-              sx={{ height: 48, px: 2.5, fontSize: "14px", fontWeight: 700, borderRadius: "10px", borderColor: "#CBD5E1", bgcolor: "#FFFFFF" }}
+              sx={{
+                height: 40,
+                px: 2.25,
+                fontSize: "13px",
+                fontWeight: 600,
+                borderRadius: "8px",
+                borderColor: "#BFDBFE",
+                bgcolor: "#EFF6FF",
+                color: "#2563EB",
+                "&:hover": { borderColor: "#2563EB", bgcolor: "#DBEAFE" },
+                "&.Mui-disabled": { borderColor: "#E5E7EB", bgcolor: "#FFFFFF", color: "#94A3B8" },
+              }}
             >
               Today
             </Button>
