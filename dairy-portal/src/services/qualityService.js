@@ -1,18 +1,7 @@
 import api from "../api/axios";
 import endpoints from "../api/endpoints";
 import { normalizeMilkBatch } from "./receptionService";
-
-const formatDate = (value) => {
-  const date = new Date(value);
-
-  if (Number.isNaN(date.getTime())) return value || "";
-
-  return date.toLocaleDateString("en-GB", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  });
-};
+import { formatDisplayDate } from "../utils/dateTime";
 
 const toNumber = (value) => {
   if (value && typeof value === "object" && "$numberDecimal" in value) {
@@ -29,7 +18,7 @@ const normalizeQualityTest = (test) => ({
     (typeof test.milkBatchId === "object"
       ? test.milkBatchId?.milkBatchId
       : test.milkBatchId),
-  testDate: formatDate(test.testDate),
+  testDate: formatDisplayDate(test.testDate),
   quantity: test.quantity == null ? test.quantity : toNumber(test.quantity),
 });
 

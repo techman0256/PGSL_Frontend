@@ -67,8 +67,8 @@ import {
 } from "../services/processingService";
 import { getRawMaterials, getFinishedProducts } from "../services/inventoryService";
 import {
-  getLocalDate,
-  getLocalTime,
+  getPlantDate,
+  getPlantTime,
   formatDisplayDate,
   formatDisplayTime,
   matchesDateFilter,
@@ -237,8 +237,8 @@ export default function MilkProcessing() {
     defaultValues: {
       inputMilkBatch: "",
       inputQuantity: "300",
-      processingDate: getLocalDate(),
-      processingTime: getLocalTime(),
+      processingDate: getPlantDate(),
+      processingTime: getPlantTime(),
       outputQuantity: "294",
       unit: "L",
       remarks: "Record final output after processing.",
@@ -338,8 +338,8 @@ export default function MilkProcessing() {
       reset({
         inputMilkBatch: "",
         inputQuantity: "",
-        processingDate: getLocalDate(),
-        processingTime: getLocalTime(),
+        processingDate: getPlantDate(),
+        processingTime: getPlantTime(),
         outputQuantity: "",
         unit: selectedProduct?.unit || "L",
         remarks: "",
