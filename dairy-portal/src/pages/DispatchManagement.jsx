@@ -1,7 +1,6 @@
 import { useState, useMemo } from "react";
 import { useForm, Controller, useWatch } from "react-hook-form";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import dayjs from "dayjs";
 import {
   Box,
   Paper,
@@ -61,7 +60,11 @@ import {
   createDispatch,
   deleteDispatch,
 } from "../services/dispatchService";
-import { getLocalDateTime, formatDisplayDateTime } from "../utils/dateTime";
+import {
+  getPlantDateKey,
+  getPlantDateTime,
+  formatDisplayDateTime,
+} from "../utils/dateTime";
 import { getErrorMessage } from "../utils/errorMessage";
 
 const CHANNELS = [
@@ -74,11 +77,7 @@ const PAGE_SIZE = 10;
 
 const getRowId = (row) => row.id || row.dispatchId;
 
-// Local calendar day of a dispatch ("YYYY-MM-DD"), matching the date shown in the table.
-const dispatchDateKey = (row) => {
-  const date = dayjs(row.dispatchDate || row.createdAt);
-  return date.isValid() ? date.format("YYYY-MM-DD") : "";
-};
+const dispatchDateKey = (row) => getPlantDateKey(row.dispatchDate || row.createdAt);
 
 const fmtQty = (value, unit) => {
   const n = Number(value);
@@ -165,7 +164,7 @@ export default function DispatchManagement() {
       unit: "L",
       customer: "FreshMart Stores",
       channel: "Retail",
-      dispatchDateTime: getLocalDateTime(),
+      dispatchDateTime: getPlantDateTime(),
     },
   });
 
@@ -195,7 +194,7 @@ export default function DispatchManagement() {
         unit: "L",
         customer: "",
         channel: "Retail",
-        dispatchDateTime: getLocalDateTime(),
+        dispatchDateTime: getPlantDateTime(),
       });
     },
     onError: (err) => {

@@ -1,69 +1,141 @@
-export const getLocalDate = () => {
-  const date = new Date();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${date.getFullYear()}-${month}-${day}`;
+export const PLANT_TIME_ZONE = "Asia/Kolkata";
+const PLANT_UTC_OFFSET = "+05:30";
+
+const getPlantParts = (value) => {
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return null;
+
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: PLANT_TIME_ZONE,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(date);
+  const values = Object.fromEntries(parts.map(({ type, value: part }) => [type, part]));
+
+  return {
+    date: `${values.year}-${values.month}-${values.day}`,
+    hour: values.hour,
+    minute: values.minute,
+  };
 };
 
-export const getLocalTime = () => new Date().toTimeString().slice(0, 5);
+const formatCalendarDate = (dateKey) => {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateKey);
+  if (!match) return dateKey;
 
-export const getLocalDateTime = () => `${getLocalDate()}T${getLocalTime()}`;
+  const [, year, month, day] = match;
+  return new Intl.DateTimeFormat("en-GB", {
+    timeZone: "UTC",
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  }).format(new Date(Date.UTC(Number(year), Number(month) - 1, Number(day))));
+};
+
+const formatClock = (hour, minute) =>
+  new Intl.DateTimeFormat("en-US", {
+    timeZone: "UTC",
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(new Date(Date.UTC(2000, 0, 1, Number(hour), Number(minute))));
+
+const isValidDateTimeKey = (value) => {
+  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(value);
+  if (!match) return false;
+
+  const [, year, month, day, hour, minute] = match.map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day, hour - 5, minute - 30));
+  const parts = getPlantParts(date);
+  return parts?.date === value.slice(0, 10) &&
+    parts.hour === String(hour).padStart(2, "0") &&
+    parts.minute === String(minute).padStart(2, "0");
+};
+
+export const getPlantDate = () => getPlantParts(new Date()).date;
+
+export const getPlantTime = () => {
+  const parts = getPlantParts(new Date());
+  return `${parts.hour}:${parts.minute}`;
+};
+
+export const getPlantDateTime = () => `${getPlantDate()}T${getPlantTime()}`;
+
+export const plantDateTimeToISOString = (value) => {
+  if (!isValidDateTimeKey(value)) {
+    throw new Error("Enter a valid plant date and time.");
+  }
+
+  return new Date(`${value}:00${PLANT_UTC_OFFSET}`).toISOString();
+};
+
+export const getPlantDateKey = (value) => {
+  if (!value) return "";
+  if (value instanceof Date || typeof value === "number") {
+    return getPlantParts(value)?.date || "";
+  }
+
+  const text = String(value);
+  const dateOnly = /^(\d{4}-\d{2}-\d{2})$/.exec(text);
+  if (dateOnly) return dateOnly[1];
+
+  const dateTime = /^(\d{4}-\d{2}-\d{2})T/.exec(text);
+  if (dateTime && !/(Z|[+-]\d{2}:\d{2})$/i.test(text)) return dateTime[1];
+
+  const parts = getPlantParts(text);
+  if (parts) return parts.date;
+
+  const readableDate = /^(\d{1,2}) ([A-Za-z]{3}) (\d{4})$/.exec(text);
+  if (readableDate) {
+    const parsed = new Date(`${readableDate[2]} ${readableDate[1]}, ${readableDate[3]} 12:00:00 UTC`);
+    return Number.isNaN(parsed.getTime()) ? "" : parsed.toISOString().slice(0, 10);
+  }
+
+  return "";
+};
 
 export const formatDisplayDate = (value) => {
   if (!value) return "-";
 
-  const datePart = String(value).slice(0, 10);
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(datePart);
-  if (!match) return value;
-
-  const [, year, month, day] = match;
-  return new Date(Number(year), Number(month) - 1, Number(day)).toLocaleDateString("en-GB", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  });
+  const dateKey = getPlantDateKey(value);
+  return dateKey ? formatCalendarDate(dateKey) : String(value);
 };
 
 export const formatDisplayTime = (value) => {
   if (!value) return "-";
 
-  const match = /^(\d{2}):(\d{2})/.exec(String(value));
-  if (!match) return value;
+  const text = String(value);
+  const match = /^(\d{2}):(\d{2})/.exec(text);
+  if (match && !/^\d{4}-\d{2}-\d{2}T/.test(text)) {
+    return formatClock(match[1], match[2]);
+  }
 
-  const [, hours, minutes] = match;
-  return new Date(2000, 0, 1, Number(hours), Number(minutes)).toLocaleTimeString(
-    "en-US",
-    {
-      hour: "numeric",
-      minute: "2-digit",
-    }
-  );
+  const parts = getPlantParts(value);
+  return parts ? formatClock(parts.hour, parts.minute) : text;
 };
 
 export const formatDisplayDateTime = (value) => {
   if (!value) return "-";
 
-  const [date, time] = String(value).split("T");
-  if (!time) return formatDisplayDate(value);
+  const text = value instanceof Date ? value.toISOString() : String(value);
+  const match = /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})/.exec(text);
+  if (!match) return formatDisplayDate(text);
 
-  return `${formatDisplayDate(date)}, ${formatDisplayTime(time)}`;
+  const hasOffset = /(Z|[+-]\d{2}:\d{2})$/i.test(text);
+  if (!hasOffset) {
+    return `${formatDisplayDate(match[1])}, ${formatClock(match[2], match[3])}`;
+  }
+
+  const parts = getPlantParts(text);
+  return parts
+    ? `${formatDisplayDate(parts.date)}, ${formatClock(parts.hour, parts.minute)}`
+    : text;
 };
 
-// Calendar day of `value` as "YYYY-MM-DD".
-// ISO strings ("2026-10-07", "2026-10-07T...") keep their date part, matching formatDisplayDate.
-// Anything else (e.g. an already formatted "07 Oct 2026") is parsed and read in local time.
-export const toDateKey = (value) => {
-  if (!value) return "";
-  const text = String(value);
-  if (/^\d{4}-\d{2}-\d{2}/.test(text)) return text.slice(0, 10);
+export const toDateKey = getPlantDateKey;
 
-  const date = new Date(text);
-  if (Number.isNaN(date.getTime())) return "";
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${date.getFullYear()}-${month}-${day}`;
-};
-
-// True when `value` falls on `filterDate` ("YYYY-MM-DD"). An empty filter matches everything.
 export const matchesDateFilter = (value, filterDate) =>
-  !filterDate || toDateKey(value) === filterDate;
+  !filterDate || getPlantDateKey(value) === filterDate;

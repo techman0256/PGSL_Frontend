@@ -61,7 +61,7 @@ import {
 import { getBatchById } from "../services/batchApi";
 import useAuth from "../context/useAuth";
 import { canDeleteOperationalRecords } from "../auth/roleAccess";
-import { getLocalDate, getLocalTime, formatDisplayDate, matchesDateFilter } from "../utils/dateTime";
+import { getPlantDate, getPlantTime, formatDisplayDate, matchesDateFilter } from "../utils/dateTime";
 import { getErrorMessage } from "../utils/errorMessage";
 
 const MILK_TYPES = ["Cow", "Buffalo", "Goat", "Sahiwal"];
@@ -148,9 +148,9 @@ export default function MilkReception() {
       milkBatchId: "",
       milkType: "Cow",
       quantity: "1250",
-      date: getLocalDate(),
+      date: getPlantDate(),
       shift: "Morning",
-      time: getLocalTime(),
+      time: getPlantTime(),
       remarks: "",
     },
   });
@@ -201,9 +201,9 @@ export default function MilkReception() {
         milkBatchId: "",
         milkType: "Cow",
         quantity: "",
-        date: getLocalDate(),
+        date: getPlantDate(),
         shift: "Morning",
-        time: getLocalTime(),
+        time: getPlantTime(),
         remarks: "",
       });
     },

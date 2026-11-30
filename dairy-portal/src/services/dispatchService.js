@@ -1,29 +1,23 @@
 import api from "../api/axios";
 import endpoints from "../api/endpoints";
+import {
+  formatDisplayDate,
+  formatDisplayDateTime,
+  formatDisplayTime,
+  plantDateTimeToISOString,
+} from "../utils/dateTime";
 
 const formatDispatchDateTime = (dispatch) => {
-  const date = new Date(dispatch.dispatchDate || dispatch.createdAt);
+  const timestamp = dispatch.dispatchDate || dispatch.createdAt;
+  const dateTime = formatDisplayDateTime(timestamp);
+  if (!dateTime || dateTime === "-") return dispatch.dateTime || "";
 
-  if (Number.isNaN(date.getTime())) {
-    return dispatch.dateTime || "";
-  }
+  const [, timestampTime] = dateTime.split(", ");
+  const time = dispatch.dispatchTime
+    ? formatDisplayTime(dispatch.dispatchTime)
+    : timestampTime;
 
-  const formattedDate = date.toLocaleDateString("en-GB", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  });
-  const formattedTime = dispatch.dispatchTime
-    ? new Date(`2000-01-01T${dispatch.dispatchTime}`).toLocaleTimeString("en-US", {
-        hour: "2-digit",
-        minute: "2-digit",
-      })
-    : date.toLocaleTimeString("en-US", {
-        hour: "2-digit",
-        minute: "2-digit",
-      });
-
-  return `${formattedDate} · ${formattedTime}`;
+  return time ? `${formatDisplayDate(timestamp)} · ${time}` : dateTime;
 };
 
 const normalizeDispatch = (dispatch) => ({
@@ -54,11 +48,7 @@ export const getAvailableProductsForDispatch = async () => {
 };
 
 export const createDispatch = async (dispatchData) => {
-  const dispatchDate = new Date(dispatchData.dispatchDateTime);
-
-  if (Number.isNaN(dispatchDate.getTime())) {
-    throw new Error("Enter a valid dispatch date and time.");
-  }
+  const dispatchDate = plantDateTimeToISOString(dispatchData.dispatchDateTime);
 
   const response = await api.post(endpoints.dispatches, {
     product: dispatchData.product,
@@ -67,8 +57,8 @@ export const createDispatch = async (dispatchData) => {
     unit: dispatchData.unit,
     customer: dispatchData.customer.trim(),
     channel: dispatchData.channel,
-    dispatchDate: dispatchDate.toISOString(),
-    dispatchTime: dispatchDate.toTimeString().slice(0, 5),
+    dispatchDate,
+    dispatchTime: dispatchData.dispatchDateTime.slice(11, 16),
   });
   const data = response.data?.data ?? response.data;
 

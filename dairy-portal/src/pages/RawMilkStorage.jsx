@@ -61,8 +61,8 @@ import {
 import useAuth from "../context/useAuth";
 import { canDeleteOperationalRecords } from "../auth/roleAccess";
 import {
-  getLocalDate,
-  getLocalTime,
+  getPlantDate,
+  getPlantTime,
   formatDisplayDate,
   formatDisplayTime,
   matchesDateFilter,
@@ -167,8 +167,8 @@ export default function RawMilkStorage() {
       batchId: "",
       siloNumber: "Silo 01",
       temperature: "4.0",
-      storageDate: getLocalDate(),
-      storageTime: getLocalTime(),
+      storageDate: getPlantDate(),
+      storageTime: getPlantTime(),
       remarks: "",
     },
   });
@@ -196,8 +196,8 @@ export default function RawMilkStorage() {
         batchId: "",
         siloNumber: "Silo 01",
         temperature: "4.0",
-        storageDate: getLocalDate(),
-        storageTime: getLocalTime(),
+        storageDate: getPlantDate(),
+        storageTime: getPlantTime(),
         remarks: "",
       });
     },

@@ -56,8 +56,8 @@ import {
 import useAuth from "../context/useAuth";
 import { canDeleteOperationalRecords } from "../auth/roleAccess";
 import {
-  getLocalDate,
-  getLocalTime,
+  getPlantDate,
+  getPlantTime,
   formatDisplayDate,
   formatDisplayTime,
   matchesDateFilter,
@@ -164,8 +164,8 @@ export default function QualityTesting() {
       fat: "3.80",
       snf: "8.50",
       temperature: "6.0",
-      testDate: getLocalDate(),
-      testTime: getLocalTime(),
+      testDate: getPlantDate(),
+      testTime: getPlantTime(),
       remarks: DEFAULT_REMARKS,
     },
   });
@@ -187,8 +187,8 @@ export default function QualityTesting() {
         fat: "",
         snf: "",
         temperature: "",
-        testDate: getLocalDate(),
-        testTime: getLocalTime(),
+        testDate: getPlantDate(),
+        testTime: getPlantTime(),
         remarks: "",
       });
     },

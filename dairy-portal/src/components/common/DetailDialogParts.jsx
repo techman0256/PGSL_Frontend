@@ -40,6 +40,7 @@ import {
   optionSx,
 } from "./uiTokens";
 import { normalizeMilkType } from "../../utils/milkType";
+import { getPlantDate } from "../../utils/dateTime";
 
 const FILTER_HEIGHT = 36;
 
@@ -457,7 +458,7 @@ export function DateFilter({ value, onChange, label = "Date" }) {
           </Button>
           <Button
             size="small"
-            onClick={() => choose(dayjs().format("YYYY-MM-DD"))}
+            onClick={() => choose(getPlantDate())}
             sx={{ fontSize: "12px", color: BRAND.main, "&:hover": { bgcolor: BRAND.soft } }}
           >
             Today
